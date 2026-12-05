@@ -1677,7 +1677,17 @@ fn select_top36() {
             // La inercia introduce histeresis barata: conservar un candidato
             // debe superar a uno nuevo por menos margen, sin crear mas voces.
             let retained_bonus = if TOP_MASK[i] { TOP_INERTIA * 0.25 } else { 0.0 };
-            let score = energy * 0.55 + envelope * 0.35 + (1.0 / (1.0 + local)) * 0.10 + retained_bonus;
+            let score = if LIVE_RMS {
+                // One stable priority per candidate avoids replacing a whole
+                // cohort when its window peak passes. Does not consume RNG.
+                let mut key = v.id.wrapping_mul(0x85eb_ca6b);
+                key = (key ^ (key >> 16)).wrapping_mul(0xc2b2_ae35);
+                let priority = (key >> 8) as f32 / 16_777_216.0;
+                energy * 0.40 + envelope * 0.12 + priority * 0.60
+                    + (1.0 / (1.0 + local)) * 0.05 + retained_bonus
+            } else {
+                energy * 0.55 + envelope * 0.35 + (1.0 / (1.0 + local)) * 0.10 + retained_bonus
+            };
             if TOP_COUNT < TOP_K {
                 let mut p = TOP_COUNT;
                 TOP_INDEX[p] = i as u16; TOP_SCORE[p] = score; TOP_COUNT += 1;
