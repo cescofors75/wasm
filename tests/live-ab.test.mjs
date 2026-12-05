@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {bytes} from './helpers.mjs';
+import {bytes, html} from './helpers.mjs';
 
-test('live A/B follows the same source and controls, matches level and can return to one engine',()=>{
+test('only B is available, including for legacy A/B links and messages',()=>{
   let Processor;
   const messages = [];
   vm.runInNewContext(readFileSync(new URL('../processor.js',import.meta.url),'utf8'),{
@@ -26,15 +26,13 @@ test('live A/B follows the same source and controls, matches level and can retur
       assert(out[0].every(Number.isFinite));
     }
   }
-  run(750); ab(true,true); run(750);
-  assert.equal(p.blend,1);
-  assert(p.powerA>0 && p.powerB>0);
-  const ratio=p.trimA**2*p.powerA/(p.trimB**2*p.powerB);
-  assert(Math.abs(10*Math.log10(ratio))<1);
-  assert(p.pair[1].ex.top36_mean_retention()>p.pair[0].ex.top36_mean_retention());
-  ab(false,true);run(40);assert.equal(p.blend,0);
-  ab(false,false);assert(!p.pair);run(40);
-  ab(true,false);run(40);ab(true,true);run(40);
+  assert.doesNotMatch(html, /liveAB|ab-match|id="ab-a"/);
+  assert.equal(p.ex.set_live_rms, undefined);
+  run(750);
+  assert(out[0].some(x=>Math.abs(x)>1e-6));
+  const retention=p.ex.top36_mean_retention();
+  assert(retention>0.5, 'stable selection: '+retention);
+  ab(true,true); run(40); assert(!p.pair);
   p.onMsg({type:'sample',data:new Float32Array(3),sampleRate:44100});run(40);
   assert(!messages.some(m=>m.type==='enginemismatch'));
 });
