@@ -9,9 +9,6 @@
         fr: 'FRANÇAIS', de: 'DEUTSCH', it: 'ITALIANO', pt: 'PORTUGUÊS'
     };
     const P = {
-        'A · Antes': ['A · Abans','A · Antes','A · Lehen','A · Antes','A · Before','A · Avant','A · Vorher','A · Prima','A · Antes'],
-        'B · Después': ['B · Després','B · Después','B · Ondoren','B · Despois','B · After','B · Après','B · Nachher','B · Dopo','B · Depois'],
-        'Igualar nivel RMS': ['Iguala el nivell RMS','Igualar nivel RMS','Berdindu RMS maila','Igualar o nivel RMS','Match RMS level','Égaliser le niveau RMS','RMS-Pegel angleichen','Uniforma il livello RMS','Igualar nível RMS'],
         'RayDrone · WASM': ['RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM','RayDrone · WASM'],
         'Instrumento granular de trazado acústico': ['Instrument granular de traçat acústic','Instrumento granular de trazado acústico','Trazu akustikoko granular-instrumentua','Instrumento granular de trazado acústico','Granular acoustic tracing instrument','Instrument granulaire de traçage acoustique','Granulares Instrument für akustisches Raytracing','Strumento granulare di tracciamento acustico','Instrumento granular de traçado acústico'],
         'DSP local · tiempo real': ['DSP local · temps real','DSP local · tiempo real','DSP lokala · denbora errealean','DSP local · tempo real','Local DSP · real time','DSP local · temps réel','Lokaler DSP · Echtzeit','DSP locale · tempo reale','DSP local · tempo real'],

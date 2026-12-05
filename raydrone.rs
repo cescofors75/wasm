@@ -1614,13 +1614,6 @@ fn alloc_voice() -> usize {
 const POWER_HOP: usize = 512;
 const POWER_BINS: usize = (SAMPLE_CAP + POWER_HOP - 1) / POWER_HOP;
 static mut BIN_POWER: [f32; POWER_BINS] = [0.0; POWER_BINS];
-static mut LIVE_RMS: bool = false;
-
-#[no_mangle]
-pub extern "C" fn set_live_rms(on: u32) {
-    // Existing mix ramps crossfade changed voices at the next selection.
-    unsafe { LIVE_RMS = on != 0; }
-}
 
 fn build_live_power() {
     unsafe {
@@ -1667,17 +1660,12 @@ fn select_top36() {
             let local = GRID_COUNT[b] as f32
                 + if b > 0 { GRID_COUNT[b - 1] as f32 * 0.5 } else { 0.0 }
                 + if b + 1 < GRID_BINS { GRID_COUNT[b + 1] as f32 * 0.5 } else { 0.0 };
-            let (energy, envelope) = if LIVE_RMS {
-                // Score the actual playback window instead of a triangular proxy.
-                (live_rms(v.pos), core_win_at(&WINDOW, ph))
-            } else {
-                let source = if SAMPLE_LEN >= 2 { core_sample_at(&SAMPLE[..SAMPLE_LEN], v.pos) } else { 0.0 };
-                (source.abs(), 1.0 - (ph * 2.0 - 1.0).abs())
-            };
+            let energy = live_rms(v.pos);
+            let envelope = core_win_at(&WINDOW, ph);
             // La inercia introduce histeresis barata: conservar un candidato
             // debe superar a uno nuevo por menos margen, sin crear mas voces.
             let retained_bonus = if TOP_MASK[i] { TOP_INERTIA * 0.25 } else { 0.0 };
-            let score = if LIVE_RMS {
+            let score = {
                 // One stable priority per candidate avoids replacing a whole
                 // cohort when its window peak passes. Does not consume RNG.
                 let mut key = v.id.wrapping_mul(0x85eb_ca6b);
@@ -1685,8 +1673,6 @@ fn select_top36() {
                 let priority = (key >> 8) as f32 / 16_777_216.0;
                 energy * 0.40 + envelope * 0.12 + priority * 0.60
                     + (1.0 / (1.0 + local)) * 0.05 + retained_bonus
-            } else {
-                energy * 0.55 + envelope * 0.35 + (1.0 / (1.0 + local)) * 0.10 + retained_bonus
             };
             if TOP_COUNT < TOP_K {
                 let mut p = TOP_COUNT;
