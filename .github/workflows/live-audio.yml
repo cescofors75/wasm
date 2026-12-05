@@ -1,0 +1,18 @@
+name: Live audio engine
+on:
+  push:
+    paths: ['raydrone.rs', 'core/**', 'build.sh', '.github/workflows/live-audio.yml', 'test-live.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-engine
+          path: raydrone.wasm
+          if-no-files-found: error

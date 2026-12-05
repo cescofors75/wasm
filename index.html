@@ -24,7 +24,16 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
             document.head.appendChild(analytics);
         }
     </script>
-    <script src="i18n.js?v=b3833ed"></script>
+    <script src="i18n.js?v=liveab1"></script>
+<style>
+        #live-ab { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; grid-column:1/-1; }
+        #live-ab[hidden] { display:none; }
+        #live-ab button { flex:1 1 105px; min-height:42px; padding:6px; background:transparent; color:inherit;
+            font:inherit; font-size:.84rem; border:1px solid currentColor; border-radius:6px; cursor:pointer; }
+        #live-ab button[aria-pressed=true] { background:#aaf3db; color:#12211e; font-weight:700; }
+        #live-ab label { display:flex; gap:6px; cursor:pointer; align-items:center; font-size:.8rem; min-height:34px; }
+        #live-ab input { width:18px; height:18px; accent-color:#52c8a6; }
+    </style>
 </head>
 <body data-environment="basic">
     <div class="container">
@@ -69,6 +78,11 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
                 <button class="btn btn-play" id="play" disabled>Esperando audio…</button>
                 </div>
 
+                <div id="live-ab" role="group" aria-label="A/B · Top 36">
+                    <button type="button" id="ab-a" aria-pressed="false">A · Antes</button>
+                    <button type="button" id="ab-b" aria-pressed="true">B · Después</button>
+                    <label><input id="ab-match" type="checkbox"><span>Igualar nivel RMS</span></label>
+                </div>
                 <div id="viz-wrap">
                     <canvas id="wave" width="700" height="150"></canvas>
                     <button class="preset" id="fs-btn" title="Pantalla completa (onda + rayos)">⛶</button>
@@ -562,6 +576,19 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         node.port.postMessage({ type: 'fx', aber, bounces, refl, feedback });
     }
 
+    const abMatch = $('ab-match');
+    abMatch.checked = new URLSearchParams(location.search).get('ab') === '1';
+    let abAfter = !abMatch.checked;
+    function sendLiveAB() {
+        $('ab-a').setAttribute('aria-pressed', String(!abAfter));
+        $('ab-b').setAttribute('aria-pressed', String(abAfter));
+        if (node) node.port.postMessage({ type:'liveAB', after:abAfter, match:abMatch.checked });
+    }
+    $('ab-a').onclick = () => { abAfter = false; sendLiveAB(); };
+    $('ab-b').onclick = () => { abAfter = true; sendLiveAB(); };
+    abMatch.onchange = sendLiveAB;
+    sendLiveAB();
+
     function sendInertia() {
         if (!node) return;
         node.port.postMessage({ type: 'top36inertia', value: parseFloat(inertiaSlider.value) / 100 });
@@ -800,6 +827,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
             node.port.postMessage({ type: 'mode', value: smoothChk.checked ? 1 : 0 });
             sendFx();
             sendInertia();
+            sendLiveAB();
             sendSpace();
             sendPitch();
             sendReverb();
@@ -932,6 +960,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
             presets.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             mode = btn.dataset.mode;
+            $('live-ab').hidden = mode === 'dry';
             if (btn.dataset.t !== undefined) {
                 charSlider.value = Math.round(parseFloat(btn.dataset.t) * 100);
                 charV.innerText = charWord();
@@ -960,6 +989,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         simpleCharacterV.textContent = charWord();
         if (mode === 'dry') {           // tocar el carácter = quieres el motor
             mode = 'drone';
+            $('live-ab').hidden = false;
             presets.forEach(b => b.classList.toggle('active', b.dataset.mode === 'drone'));
             if (isPlaying) { stopDry(); sendParams(true); }
         } else if (isPlaying) {

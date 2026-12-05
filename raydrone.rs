@@ -574,6 +574,7 @@ pub extern "C" fn set_sample(len: usize, sr: f32) {
         CHORUS_PHASE = 0.0; FLANGER_PHASE = 0.0; PHASER_PHASE = 0.0;
     }
     build_energy();
+    build_live_power();
 }
 
 #[no_mangle]
@@ -1607,6 +1608,42 @@ fn alloc_voice() -> usize {
     }
 }
 
+// Cached mean square in equal-width source bins. Interpolate the POWER
+// between windows, then take its root. A zero crossing cannot evict a
+// sustained tone on the strength of a single instantaneous sample.
+const POWER_HOP: usize = 512;
+const POWER_BINS: usize = (SAMPLE_CAP + POWER_HOP - 1) / POWER_HOP;
+static mut BIN_POWER: [f32; POWER_BINS] = [0.0; POWER_BINS];
+static mut LIVE_RMS: bool = false;
+
+#[no_mangle]
+pub extern "C" fn set_live_rms(on: u32) {
+    // Existing mix ramps crossfade changed voices at the next selection.
+    unsafe { LIVE_RMS = on != 0; }
+}
+
+fn build_live_power() {
+    unsafe {
+        for (i, chunk) in SAMPLE[..SAMPLE_LEN].chunks(POWER_HOP).enumerate() {
+            let mut sum = 0.0;
+            for &x in chunk { sum += x * x; }
+            BIN_POWER[i] = sum / chunk.len() as f32;
+        }
+    }
+}
+
+#[inline]
+fn live_rms(pos: f32) -> f32 {
+    unsafe {
+        if SAMPLE_LEN == 0 { return 0.0; }
+        let last = (SAMPLE_LEN - 1) / POWER_HOP;
+        let x = (pos / POWER_HOP as f32 - 0.5).max(0.0).min(last as f32);
+        let i = x as usize;
+        let fraction = x - i as f32;
+        sqrtf((1.0-fraction)*BIN_POWER[i] + fraction*BIN_POWER[(i+1).min(last)])
+    }
+}
+
 // Min-heap acotado: seleccion parcial O(N log 36), sin ordenar la poblacion.
 // El grid uniforme aporta una estimacion local de densidad en O(N).
 fn select_top36() {
@@ -1630,13 +1667,27 @@ fn select_top36() {
             let local = GRID_COUNT[b] as f32
                 + if b > 0 { GRID_COUNT[b - 1] as f32 * 0.5 } else { 0.0 }
                 + if b + 1 < GRID_BINS { GRID_COUNT[b + 1] as f32 * 0.5 } else { 0.0 };
-            let source = if SAMPLE_LEN >= 2 { core_sample_at(&SAMPLE[..SAMPLE_LEN], v.pos) } else { 0.0 };
-            let energy = if source < 0.0 { -source } else { source };
-            let envelope = 1.0 - (ph * 2.0 - 1.0).abs();
+            let (energy, envelope) = if LIVE_RMS {
+                // Score the actual playback window instead of a triangular proxy.
+                (live_rms(v.pos), core_win_at(&WINDOW, ph))
+            } else {
+                let source = if SAMPLE_LEN >= 2 { core_sample_at(&SAMPLE[..SAMPLE_LEN], v.pos) } else { 0.0 };
+                (source.abs(), 1.0 - (ph * 2.0 - 1.0).abs())
+            };
             // La inercia introduce histeresis barata: conservar un candidato
             // debe superar a uno nuevo por menos margen, sin crear mas voces.
             let retained_bonus = if TOP_MASK[i] { TOP_INERTIA * 0.25 } else { 0.0 };
-            let score = energy * 0.55 + envelope * 0.35 + (1.0 / (1.0 + local)) * 0.10 + retained_bonus;
+            let score = if LIVE_RMS {
+                // One stable priority per candidate avoids replacing a whole
+                // cohort when its window peak passes. Does not consume RNG.
+                let mut key = v.id.wrapping_mul(0x85eb_ca6b);
+                key = (key ^ (key >> 16)).wrapping_mul(0xc2b2_ae35);
+                let priority = (key >> 8) as f32 / 16_777_216.0;
+                energy * 0.40 + envelope * 0.12 + priority * 0.60
+                    + (1.0 / (1.0 + local)) * 0.05 + retained_bonus
+            } else {
+                energy * 0.55 + envelope * 0.35 + (1.0 / (1.0 + local)) * 0.10 + retained_bonus
+            };
             if TOP_COUNT < TOP_K {
                 let mut p = TOP_COUNT;
                 TOP_INDEX[p] = i as u16; TOP_SCORE[p] = score; TOP_COUNT += 1;
