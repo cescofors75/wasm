@@ -10,7 +10,7 @@ function engineContext(failFirst=false) {
     fetchArrayBuffer:async()=>{calls.fetches++;return bytes;},jsGain:{},smoothChk:{checked:true},
     AudioWorkletNode:class {constructor(){calls.nodes++;this.port={postMessage:m=>calls.messages.push(m)};} connect(){}},
   };
-  for(const name of ['sendFx','sendInertia','sendSpace','sendPitch','sendReverb','sendMaterial','sendModulation','sendEffects','sendAdvancedEffects','sendSmart','applyTonality','sendFilter','sendFilterLfo','sendAmbient']) context[name]=()=>{};
+  for(const name of ['sendFx','sendInertia','sendLiveAB','sendSpace','sendPitch','sendReverb','sendMaterial','sendModulation','sendEffects','sendAdvancedEffects','sendSmart','applyTonality','sendFilter','sendFilterLfo','sendAmbient']) context[name]=()=>{};
   vm.createContext(context);
   vm.runInContext(segment('    let engineInitPromise', '    let audioLoadToken'),context);
   return {context,calls};
@@ -58,23 +58,23 @@ test('decode error preserves existing playback and does not mutate source state'
   await assert.rejects(vm.runInContext('loadAudioBuffer(null,"bad.wav",1)',c),/bad codec/);
   assert.equal(calls.length,0);assert.equal(c.isPlaying,true);
 });
-test('changing source cancels lab and rejects already queued results',()=>{
+test('changing source cancels lab and rejects already queued results',async()=>{
   const workers=[];
   const c={console,Math,sampleData:new Float32Array(48000),wasmBytes:bytes,sampleRate:48000,duration:1,focusSec:.3,
-    labWorker:null,labTarget:null,labCurves:null,labA:0,labF0:0,
+    fetchArrayBuffer:async()=>bytes,labWorker:null,labTarget:null,labCurves:null,labA:0,labF0:0,
     labRun:{},labReadout:{},charSlider:{value:'0'},LAB_MAX_A:6600,LAB_NS:[1],LAB_TRIALS:1,LAB_SEED:1,LAB_SERIES:[{k:'random',id:0}],
     labTargetBtn:{},labNoisyBtn:{},labCleanBtn:{},labStopBtn:{},labCsvBtn:{},
     clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),rayI18n:{t:x=>x},labStop(){},labDrawPlot(){},labUpdateReadout(){},
     Worker:class {constructor(){workers.push(this);}postMessage(){}terminate(){this.terminated=true;}}
   };
   vm.createContext(c);
-  vm.runInContext(segment('    let labGeneration', '    function labGetHann()')+segment('    function labRunTest()', '    // Export CSV'),c);
-  vm.runInContext('labRunTest()',c);const old=workers[0];
+  vm.runInContext(segment('    let labGeneration', '    function labGetHann()')+segment('    async function labRunTest()', '    // Export CSV'),c);
+  await vm.runInContext('labRunTest()',c);const old=workers[0];
   vm.runInContext('invalidateLab()',c);
   assert.equal(old.terminated,true);assert.equal(c.labWorker,null);
   old.onmessage({data:{type:'done',target:Float32Array.of(1),curves:{random:[1]}}});
   assert.equal(c.labTarget,null);assert.equal(c.labCurves,null);assert.equal(c.labTargetBtn.disabled,true);
-  vm.runInContext('labRunTest()',c);
+  await vm.runInContext('labRunTest()',c);
   workers[1].onmessage({data:{type:'done',target:Float32Array.of(2),curves:{random:[.5]}}});
   assert.equal(c.labTarget[0],2);assert.equal(c.labTargetBtn.disabled,false);
 });

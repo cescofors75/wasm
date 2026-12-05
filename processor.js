@@ -7,6 +7,7 @@ class RayDroneProcessor extends AudioWorkletProcessor {
         // Compilar aquí dentro: Safari no permite clonar un WebAssembly.Module
         // del hilo principal al worklet, así que llegan los bytes crudos.
         const mod = new WebAssembly.Module(options.processorOptions.wasmBytes);
+        this.module = mod;
         this.inst = new WebAssembly.Instance(mod, {});
         this.ex = this.inst.exports;
         this.mem = this.ex.memory;
@@ -45,7 +46,18 @@ class RayDroneProcessor extends AudioWorkletProcessor {
 
     onMsg(d) {
         try {
+            if (d.type === 'liveAB') {
+                this.configureAB(d.after, d.match);
+                return;
+            }
             this.handleMsg(d);
+            if (this.pair && d.type !== 'record') {
+                this.handleMsg(d, this.pair[this.after ? 0 : 1].ex);
+                if (d.type === 'sample' || d.type === 'direct') {
+                    this.powerA = this.powerB = 0;
+                    this.trimA = this.trimB = 1;
+                }
+            }
         } catch (err) {
             // Lo típico: raydrone.wasm está desactualizado respecto al JS (p.ej.
             // tras un `git pull` sin recompilar — el .wasm NO está en git, hay
@@ -68,17 +80,76 @@ class RayDroneProcessor extends AudioWorkletProcessor {
         this.rayOff.length = 0; this.rayBand.length = 0; this.rayRatio.length = 0;
     }
 
-    handleMsg(d) {
-        const ex = this.ex;
+    // Optional synchronized comparison. The single-engine path stays cheap.
+    // All persistent DSP state is in the no_std module's fixed linear memory.
+    configureAB(after, match) {
+        const selected = after ? 1 : 0;
+        if (match && !this.pair) {
+            const twin = new WebAssembly.Instance(this.module, {});
+            new Uint8Array(twin.exports.memory.buffer).set(new Uint8Array(this.mem.buffer));
+            const instances = this.after ? [twin, this.inst] : [this.inst, twin];
+            this.pair = instances.map((inst, k) => {
+                const ex = inst.exports;
+                ex.set_live_rms(k);
+                const channel = ptr => new Float32Array(ex.memory.buffer, ptr, this.blockCapacity);
+                return { inst, ex, l:channel(ex.out_l_ptr()), r:channel(ex.out_r_ptr()) };
+            });
+            this.powerA = this.powerB = 0;
+            this.trimA = this.trimB = 1;
+            this.blend = selected;
+        }
+        if (this.pair) {
+            this.inst = this.pair[selected].inst;
+            this.ex = this.inst.exports;
+            this.mem = this.ex.memory;
+            this.resetTelemetry();
+            if (!match) {
+                this.releaseGain = selected ? this.trimB : this.trimA;
+                this.pair = null;
+            }
+        }
+        this.after = selected;
+        this.ex.set_live_rms(selected);
+    }
+
+    processAB(out, offset, count) {
+        const a = this.pair[0], b = this.pair[1];
+        a.ex.process(count);
+        b.ex.process(count);
+        let pa = 0, pb = 0;
+        for (let i = 0; i < count; i++) {
+            pa += a.l[i]**2 + a.r[i]**2;
+            pb += b.l[i]**2 + b.r[i]**2;
+        }
+        // 1 s running stereo power. Attenuate only, capped at 12 dB.
+        const alpha = 1 - Math.exp(-count / sampleRate);
+        this.powerA += alpha * (pa / count - this.powerA);
+        this.powerB += alpha * (pb / count - this.powerB);
+        const ratio = Math.sqrt((this.powerB + 1e-9) / (this.powerA + 1e-9));
+        const ga = Math.min(1, Math.max(0.25, ratio));
+        const gb = Math.min(1, Math.max(0.25, 1 / ratio));
+        const fade = 1 / (0.06 * sampleRate);
+        const smooth = 1 / (0.20 * sampleRate);
+        for (let i = 0; i < count; i++) {
+            this.trimA += smooth * (ga - this.trimA);
+            this.trimB += smooth * (gb - this.trimB);
+            this.blend = this.after ? Math.min(1, this.blend+fade) : Math.max(0, this.blend-fade);
+            const wa = (1-this.blend)*this.trimA, wb = this.blend*this.trimB;
+            out[0][offset+i] = wa*a.l[i] + wb*b.l[i];
+            if (out[1]) out[1][offset+i] = wa*a.r[i] + wb*b.r[i];
+        }
+    }
+
+    handleMsg(d, ex = this.ex) {
         if (d.type === 'sample') {
             const cap = ex.sample_capacity();
             const len = Math.min(d.data.length, cap);
-            new Float32Array(this.mem.buffer, ex.sample_ptr(), len).set(d.data.subarray(0, len));
+            new Float32Array(ex.memory.buffer, ex.sample_ptr(), len).set(d.data.subarray(0, len));
             ex.set_sample(len, d.sampleRate);
-            this.resetTelemetry();
+            if (ex === this.ex) this.resetTelemetry();
             this.ready = true;
             // Avisar a la UI si el sample no cabe entero (truncado silencioso, no más)
-            this.port.postMessage({ type: 'sampleinfo', used: len, total: d.data.length, truncated: d.data.length > cap });
+            if (ex === this.ex) this.port.postMessage({ type: 'sampleinfo', used: len, total: d.data.length, truncated: d.data.length > cap });
         } else if (d.type === 'record') {
             if (d.on) {
                 this.recOn = true;
@@ -91,15 +162,15 @@ class RayDroneProcessor extends AudioWorkletProcessor {
         } else if (d.type === 'window') {
             const cap = ex.window_capacity();
             const len = Math.min(d.data.length, cap);
-            new Float32Array(this.mem.buffer, ex.window_ptr(), len).set(d.data.subarray(0, len));
-            if (d.data.length !== cap) {
+            new Float32Array(ex.memory.buffer, ex.window_ptr(), len).set(d.data.subarray(0, len));
+            if (ex === this.ex && d.data.length !== cap) {
                 this.port.postMessage({ type: 'windowinfo', used: len, total: d.data.length, expected: cap });
             }
         } else if (d.type === 'params') {
             ex.set_params(d.focus, d.aperture, d.grainMs, d.grainRate, d.gain, d.master);
         } else if (d.type === 'direct') {
             ex.set_direct(d.on >>> 0, d.offsetSec);
-            if (d.on >>> 0) this.resetTelemetry();
+            if ((d.on >>> 0) && ex === this.ex) this.resetTelemetry();
         } else if (d.type === 'mode') {
             ex.set_mode(d.value >>> 0);
         } else if (d.type === 'fx') {
@@ -111,13 +182,13 @@ class RayDroneProcessor extends AudioWorkletProcessor {
         } else if (d.type === 'scale') {
             // Tabla de ratios microtonales (vacía = pitch continuo)
             const len = Math.min(d.data.length, ex.scale_capacity());
-            if (len) new Float32Array(this.mem.buffer, ex.scale_ptr(), len).set(d.data.subarray(0, len));
+            if (len) new Float32Array(ex.memory.buffer, ex.scale_ptr(), len).set(d.data.subarray(0, len));
             ex.set_scale(len);
         } else if (d.type === 'keys') {
             // Ratios de las notas sostenidas (piano por teclado/ratón/táctil);
             // vacía = ninguna tecla pulsada, se cae a Microtonal/Voicing o pitch continuo.
             const len = Math.min(d.data.length, ex.keys_capacity());
-            if (len) new Float32Array(this.mem.buffer, ex.keys_ptr(), len).set(d.data.subarray(0, len));
+            if (len) new Float32Array(ex.memory.buffer, ex.keys_ptr(), len).set(d.data.subarray(0, len));
             ex.set_keys(len);
         } else if (d.type === 'chord') {
             // Voicing afinado de core::music (0 = unísono/continuo).
@@ -181,6 +252,10 @@ class RayDroneProcessor extends AudioWorkletProcessor {
             const t0 = this.now ? this.now() : 0;
             for (let offset = 0; offset < frames; offset += this.blockCapacity) {
                 const count = Math.min(this.blockCapacity, frames - offset);
+                if (this.pair) {
+                    this.processAB(out, offset, count);
+                    continue;
+                }
                 this.ex.process(count);
                 // La memoria WASM es estable en ejecución normal. Reutilizar
                 // las vistas elimina dos objetos por quantum (~750/seg a 48 kHz).
@@ -192,6 +267,13 @@ class RayDroneProcessor extends AudioWorkletProcessor {
                 }
                 out[0].set(this.outLView, offset);
                 if (out[1]) out[1].set(this.outRView, offset);
+                if (this.releaseGain < 1) {
+                    for (let i = offset; i < offset+count; i++) {
+                        this.releaseGain = Math.min(1, this.releaseGain + 1/(0.2*sampleRate));
+                        out[0][i] *= this.releaseGain;
+                        if (out[1]) out[1][i] *= this.releaseGain;
+                    }
+                }
             }
             if (this.now) { this.cpuAcc += this.now() - t0; this.cpuBlocks++; }
 
