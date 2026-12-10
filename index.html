@@ -10,7 +10,11 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RayDrone · WASM</title>
+    <title>Grainray · From pixels to sound</title>
+    <meta name="description" content="Grainray (antes RayDrone) lleva el trazado de rayos 3D al sonido. Explora un instrumento granular en tu navegador, con un motor de audio en Rust y WebAssembly.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Grainray · From pixels to sound">
+    <meta property="og:description" content="A playable granular instrument inspired by 3D ray tracing. Formerly RayDrone.">
     <link rel="stylesheet" href="labs-2026.css">
     <link rel="stylesheet" href="studio.css?v=20260907">
     <!-- Vercel Analytics solo existe en un despliegue de Vercel. Cargarlo al
@@ -24,20 +28,20 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
             document.head.appendChild(analytics);
         }
     </script>
-    <script src="i18n.js?v=liveb2"></script>
+    <script src="i18n.js?v=grainray1"></script>
 </head>
 <body data-environment="basic">
     <div class="container">
         <header class="studio-head">
             <div class="studio-brand">
-                <h1>RayDrone</h1>
+                <h1>Grainray</h1>
                 <div class="studio-copy">
-                    <p class="sub">Acoustic ray instrument</p>
+                    <p class="sub" lang="en">From pixels to sound</p>
                     <span class="badge">Rust · WebAssembly · AudioWorklet · QMC Engine</span>
                 </div>
             </div>
             <div class="engine-live">DSP LIVE · LOCAL</div>
-            <div class="environment-switch" role="group" aria-label="Entorno de RayDrone">
+            <div class="environment-switch" role="group" aria-label="Entorno de Grainray">
                 <button type="button" data-environment="basic" class="active" aria-pressed="true">Básico</button>
                 <button type="button" data-environment="medium" aria-pressed="false">Medio</button>
                 <button type="button" data-environment="professional" aria-pressed="false">Profesional</button>
@@ -406,11 +410,11 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
 
             <!-- ── COMPARATIVA: datos reales del motor, no promesas ── -->
             <section class="panel p-compare adv" data-workspace-panel="analysis" data-access="professional">
-                <div class="panel-title"><span>◫ Comparativa de FX<span class="info-badge" tabindex="0">i<span class="info-tip">RayDrone muestra telemetría del AudioWorklet real. La columna convencional describe la topología habitual; no inventamos CPU o memoria que el navegador no expone.</span></span></span><span>convencional vs trayectorias RayDrone</span></div>
+                <div class="panel-title"><span>◫ Comparativa de FX<span class="info-badge" tabindex="0">i<span class="info-tip">Grainray muestra telemetría del AudioWorklet real. La columna convencional describe la topología habitual; no inventamos CPU o memoria que el navegador no expone.</span></span></span><span>convencional vs trayectorias Grainray</span></div>
                 <div class="ctl compare-selector"><label>Familia a comparar</label><select id="compare-fx"><option value="delay">Delay</option><option value="reverb">Reverb</option><option value="chorus">Chorus / Ensemble</option><option value="flanger">Flanger / Phaser</option><option value="resonator">Resonador</option></select></div>
                 <div class="compare-grid">
                     <div class="compare-card"><h3>FX convencional</h3><div id="compare-normal">Delay-line / filtros fijos.</div><div class="compare-metric"><span>CPU y memoria</span><b>depende del host</b></div><div class="compare-metric"><span>Modelo</span><b>parámetros aislados</b></div></div>
-                    <div class="compare-card"><h3>RayDrone</h3><div id="compare-ray">Trayectorias, pérdidas e interferencia.</div><div class="compare-metric"><span>CPU audio</span><b id="compare-cpu">—</b></div><div class="compare-metric"><span>Voces / rayos</span><b id="compare-voices">—</b></div><div class="compare-metric"><span>Granos / s</span><b id="compare-grains">—</b></div></div>
+                    <div class="compare-card"><h3>Grainray</h3><div id="compare-ray">Trayectorias, pérdidas e interferencia.</div><div class="compare-metric"><span>CPU audio</span><b id="compare-cpu">—</b></div><div class="compare-metric"><span>Voces / rayos</span><b id="compare-voices">—</b></div><div class="compare-metric"><span>Granos / s</span><b id="compare-grains">—</b></div></div>
                     <div class="compare-card"><h3>Lectura sonora</h3><div id="compare-note">Selecciona una familia para ver qué cambia cuando el efecto nace de la escena.</div><button class="preset" id="compare-refresh">Actualizar telemetría</button></div>
                 </div>
             </section>

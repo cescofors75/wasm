@@ -1,6 +1,10 @@
-# RayDrone · WebAssembly
+# Grainray · From pixels to sound
 
-RayDrone es un instrumento granular: el motor DSP está escrito en Rust y se
+Grainray (antes RayDrone) lleva una idea del trazado de rayos 3D al sonido.
+En vez de combinar muestras de luz para calcular un píxel, combina pequeños
+fragmentos de una grabación alrededor de un punto para crear una textura sonora.
+
+En esta demo del instrumento granular, el motor DSP está escrito en Rust y se
 ejecuta dentro de un `AudioWorklet` mediante WebAssembly. La interfaz principal
 abre en **Básico** y concentra los controles esenciales: material, carácter,
 movimiento, espacio y volumen. Los modos Medio y Profesional despliegan el
