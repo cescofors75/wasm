@@ -96,7 +96,8 @@ class RayDroneProcessor extends AudioWorkletProcessor {
                 this.port.postMessage({ type: 'windowinfo', used: len, total: d.data.length, expected: cap });
             }
         } else if (d.type === 'params') {
-            ex.set_params(d.focus, d.aperture, d.grainMs, d.grainRate, d.gain, d.master);
+            const apply = d.cloud === true ? ex.set_cloud : ex.set_params;
+            apply(d.focus, d.aperture, d.grainMs, d.grainRate, d.gain, d.master);
         } else if (d.type === 'direct') {
             ex.set_direct(d.on >>> 0, d.offsetSec);
             if (d.on >>> 0) this.resetTelemetry();
