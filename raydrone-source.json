@@ -1,0 +1,19 @@
+{
+  "repository": "cescofors75/RayDrone",
+  "revision": "80fb2b0485667db85ae73d411f48ff99dae56ba6",
+  "sha256": {
+    "SDK.md": "7206b30a4801beb37d97a58a1a99d96db41335d773416b2f223f9d589f60d0d6",
+    "acoustic.js": "8fdd7855e56ecf0d79146389e1b1e5c54db806cd6584b568ffb099599f62e7f9",
+    "data/default.mp3": "d40bc696ddd40de3bbfa9ad1ca5b238b1e1b08d1addc64e458aa9a81628003d7",
+    "i18n.js": "46d1b569b46812a8c6241d59e6ce30beb4a6557512a45abe4d52e43f65dc5d4b",
+    "index.html": "e9ad721783479316fe2db68ca013474ebbdf9a415b4d179e0717ed0865b91d4b",
+    "lab-worker.js": "74f0c1a81c1adeccf2f294b3370ec94bc423756ad1fe39b3aaad9b62f94fd273",
+    "labs-2026.css": "b91e5549d0dbe0a399a84af035d27c49afdfe3d3d6871899b993b7dddf320bb8",
+    "processor.js": "31c0a92b18dd5d54452c142b05d2d1173d7ca986280f30ccf1793705a54577ba",
+    "raydrone.wasm": "e9ff1cb32669bc30a418edf7479596cdb50258ce28a72cdf9c7deade06652b52",
+    "raytrace_buffer.js": "f5c8928cc27dd213642e8e4301592799791843bff36c27286f37bad8ad719685",
+    "sdk/raydrone-sdk.js": "3d898724ab06d7d1d997936f33b71673fd3cff7420fd8ec9048f0020fc9dc9f5",
+    "studio.css": "067a32f69a8ad499d40360e29e193e76d0bc4d8da8ac581a5d40a882c34738e3",
+    "vercel.json": "c7df7dc8aefdd4d751eb93c76941d33647cf1392ff70dd990a952c122eee5aee"
+  }
+}

@@ -28,7 +28,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
             document.head.appendChild(analytics);
         }
     </script>
-    <script src="i18n.js?v=grainray1"></script>
+    <script src="i18n.js?v=3"></script>
 </head>
 <body data-environment="basic">
     <div class="container">
@@ -130,7 +130,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
 
             <!-- ── SHAPE ── -->
             <section class="panel p-shape" data-workspace-panel="material">
-                <div class="panel-title"><span>Shape<span class="info-badge" tabindex="0">i<span class="info-tip">Carácter mueve a la vez apertura, duración y densidad de grano (Tonal → Textura → Drone). Volumen es solo la ganancia de escucha: no toca el motor.</span></span></span></div>
+                <div class="panel-title"><span>Shape<span class="info-badge" tabindex="0">i<span class="info-tip">Carácter mueve a la vez apertura, duración y compensación de nivel (Tonal → Textura → Drone). Volumen es solo la ganancia de escucha: no toca el motor.</span></span></span></div>
                 <div class="ctl">
                     <label>Carácter (Tonal → Drone) <span class="v" id="char-v">—</span></label>
                     <input type="range" id="char" min="0" max="100" value="35">
@@ -540,12 +540,10 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         const t = clamp(parseFloat(charSlider.value) / 100, 0, 1);
         const aperture = 0.02 + t * t * 0.6;          // 20 ms .. 620 ms
         const grainMs  = 80 + t * 120;                 // 80 .. 200 ms
-        const grainRate = 140 + t * 260;               // 140 .. 400 granos/s
-        const concurrency = Math.max(1, grainRate * grainMs / 1000);
-        // Nivel pleno (como el drone por defecto, que suena lleno) pero escalando con la
-        // densidad. El soft-clip del motor le da cuerpo sin distorsionar en exceso.
+        // Preservar la curva de nivel B. La nube mantiene su población fija.
+        const concurrency = (140 + t * 260) * grainMs / 1000;
         const gain = clamp(1.5 / Math.sqrt(concurrency), 0, 0.5);
-        return { focus: focusSec, aperture, grainMs, grainRate, gain, master: 1.0 };
+        return { focus: focusSec, aperture, grainMs, grainRate: 1, gain, master: 1.0 };
     }
     const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 
@@ -553,7 +551,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         if (!node) return;
         const p = paramsFromChar();
         if (!active) p.grainRate = 0; // motor en silencio (las voces se apagan solas)
-        node.port.postMessage({ type: 'params', ...p });
+        node.port.postMessage({ type: 'params', cloud: true, ...p });
     }
 
     function sendFx() {
@@ -915,6 +913,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         await ensureEngine();
         // Aquí sí estamos dentro de un click: iOS permite arrancar el audio.
         if (ctx.state !== 'running') { try { await ctx.resume(); } catch (_) {} }
+        labStop();
         isPlaying = true;
         playBtn.innerText = rayI18n.t('⏸ Pause');
         if (mode === 'dry') startDry();
@@ -1950,8 +1949,6 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
     const LAB_NS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
     const LAB_TRIALS = 12;
     const LAB_SEED = 0x9e3779b9;
-    const LAB_GOLDEN = 0.6180339887498949;
-    const labFract = (x) => x - Math.floor(x);
     const LAB_SERIES = [
         { k: 'random', id: 0, c: '#ff6b6b', label: 'Random' },
         { k: 'stratified', id: 1, c: '#00ffcc', label: 'Stratified' },
@@ -1960,7 +1957,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         { k: 'reverse', id: 4, c: '#c084fc', label: 'Reverse' },
     ];
     let labWorker = null;
-    let labHann = null, labCurves = null, labTarget = null, labA = 0, labF0 = 0, labAudio = null;
+    let labClips = null, labCurves = null, labTarget = null, labA = 0, labF0 = 0, labAudio = null;
 
     const labCanvas = $('lab-canvas'), labCtx = labCanvas.getContext('2d');
     const labRun = $('lab-run'), labReadout = $('lab-readout');
@@ -1973,131 +1970,49 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
     refreshLabTheme();
     window.addEventListener('raydrone:theme', () => { refreshLabTheme(); if (typeof labDrawPlot === 'function') labDrawPlot(); });
 
-    // Invert the discrete Lab CDF. A is a positive integer.
-    function labOffset(u, A) {
-        const total = A*A;
-        const rank = Math.min(Math.floor(u*total), total-1);
-        let lo = 1-A, hi = A-1;
-        while (lo < hi) {
-            const k = lo + Math.floor((hi-lo)/2);
-            const j = k < 0 ? A+k : A-k-1;
-            const count = j*(j+1)/2;
-            const through = k < 0 ? count : total-count;
-            if (rank < through) hi = k;
-            else lo = k+1;
-        }
-        return lo;
-    }
     let labGeneration = 0;
     function invalidateLab() {
         labGeneration++;
         if (labWorker) labWorker.terminate();
         labWorker = null; labStop();
-        labTarget = null; labCurves = null; labA = 0; labF0 = 0;
+        labClips = null; labTarget = null; labCurves = null; labA = 0; labF0 = 0;
         labRun.disabled = false;
         [labTargetBtn, labNoisyBtn, labCleanBtn, labStopBtn, labCsvBtn].forEach(b => b.disabled = true);
         labReadout.textContent = rayI18n.t('Corre el test para ver la curva de convergencia');
         labDrawPlot();
     }
 
-    function labGetHann() {
-        if (labHann) return labHann;
-        labHann = new Float32Array(LAB_GRAIN);
-        for (let n = 0; n < LAB_GRAIN; n++) labHann[n] = 0.5 * (1 - Math.cos(2 * Math.PI * n / (LAB_GRAIN - 1)));
-        return labHann;
-    }
-    const labS = (i) => (sampleData && i >= 0 && i < sampleData.length) ? sampleData[i] : 0;
-    function labU(method, i, N, rot) {
-        if (method === 'stratified') return (i + Math.random()) / N;
-        if (method === 'qmc') return labFract(rot + i * LAB_GOLDEN);
-        return Math.random();
-    }
-
-    // Objetivo determinista: target[n] = w[n] · Σ p(k)·s(f0+k+n)
-    function labComputeTarget(f0, A) {
-        const D = LAB_GRAIN, w = labGetHann(), out = new Float32Array(D), invA2 = 1 / (A * A);
-        for (let k = -A; k <= A; k++) {
-            const pk = (A - Math.abs(k)) * invA2;
-            if (pk <= 0) continue;
-            const b = f0 + k;
-            for (let n = 0; n < D; n++) out[n] += pk * labS(b + n);
+    // Una sola ganancia conserva la proporción entre las tres señales.
+    function prepareLabAudio(target, noisy, clean) {
+        let peak = 0;
+        for (const clip of [target, noisy, clean]) {
+            if (!clip || clip.length !== target.length) return null;
+            for (const x of clip) peak = Math.max(peak, Math.abs(x));
+            if (!Number.isFinite(peak) || peak <= 1e-8) return null;
         }
-        for (let n = 0; n < D; n++) out[n] *= w[n];
-        return out;
+        const gain = Math.min(8, 0.7 / peak);
+        const scale = x => x * gain;
+        return { target: target.map(scale), noisy: noisy.map(scale), clean: clean.map(scale) };
     }
-    function labImpSearch(cum, r) { let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < r) lo = m + 1; else hi = m; } return lo; }
-    function labBuildImp(f0, A) {
-        const len = 2 * A + 1, stride = 8, taps = Math.ceil(LAB_GRAIN / stride);
-        const pm = new Float32Array(len), qm = new Float32Array(len), cum = new Float32Array(len), en = new Float32Array(len), invA2 = 1 / (A * A);
-        let ps = 0, qs = 0, emax = 1e-6;
-        for (let idx = 0; idx < len; idx++) {
-            const k = idx - A, p = (A - Math.abs(k)) * invA2;
-            let s = 0; const b = f0 + k;
-            for (let n = 0; n < LAB_GRAIN; n += stride) { const v = labS(b + n); s += v * v; }
-            const e = Math.sqrt(s / taps) + 1e-6;
-            en[idx] = e; if (e > emax) emax = e;
-            pm[idx] = p; qm[idx] = p * e; ps += p; qs += p * e;
-        }
-        let acc = 0;
-        for (let idx = 0; idx < len; idx++) { pm[idx] /= ps; qm[idx] = qs > 0 ? qm[idx] / qs : 1 / len; acc += qm[idx]; cum[idx] = acc; }
-        return { pm, qm, cum, en, emax };
-    }
-    function labEstimate(f0, A, N, method, imp) {
-        const D = LAB_GRAIN, w = labGetHann(), out = new Float32Array(D), rot = Math.random();
-        if (method === 'importance' && imp) {
-            for (let i = 0; i < N; i++) {
-                const u = (i + Math.random()) / N, idx = labImpSearch(imp.cum, u), k = idx - A;
-                if (imp.qm[idx] <= 0) continue;
-                const wi = imp.pm[idx] / imp.qm[idx], b = f0 + k;
-                for (let n = 0; n < D; n++) out[n] += wi * labS(b + n);
-            }
-            const inv = 1 / N;
-            for (let n = 0; n < D; n++) out[n] *= inv * w[n];
-            return out;
-        }
-        if (method === 'reverse' && imp) {
-            // Muestreo exacto de q ∝ p·energía, sin reponderar: objetivo sesgado.
-            for (let i = 0; i < N; i++) {
-                const k = labImpSearch(imp.cum, Math.random()) - A;
-                const b = f0 + k;
-                for (let n = 0; n < D; n++) out[n] += labS(b + n);
-            }
-            const inv = 1 / N;
-            for (let n = 0; n < D; n++) out[n] *= inv * w[n];
-            return out;
-        }
-        for (let i = 0; i < N; i++) {
-            const u = labU(method, i, N, rot), k = labOffset(u, A), b = f0 + k;
-            for (let n = 0; n < D; n++) out[n] += labS(b + n);
-        }
-        const inv = 1 / N;
-        for (let n = 0; n < D; n++) out[n] *= inv * w[n];
-        return out;
-    }
-    function labRms(a, t) { let s = 0; for (let n = 0; n < LAB_GRAIN; n++) { const d = a[n] - t[n]; s += d * d; } return Math.sqrt(s / LAB_GRAIN); }
     function labFitSlope(Ns, ys) {
         let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
         for (let i = 0; i < Ns.length; i++) { if (ys[i] <= 0) continue; const x = Math.log10(Ns[i]), y = Math.log10(ys[i]); n++; sx += x; sy += y; sxx += x * x; sxy += x * y; }
-        return n < 2 ? NaN : (n * sxy - sx * sy) / (n * sxx - sx * sx);
+        return n < 2 ? null : (n * sxy - sx * sy) / (n * sxx - sx * sx);
     }
 
     async function labRunTest() {
         if (!sampleData) { labReadout.innerText = rayI18n.t('Carga un audio primero.'); return; }
         if (!wasmBytes) { labReadout.innerText = rayI18n.t('Motor no iniciado: recarga el audio.'); return; }
-        const generation = ++labGeneration;
+        invalidateLab();
+        const generation = labGeneration;
         labRun.disabled = true;
         labReadout.innerText = rayI18n.t('Convergencia en wasm (motor real, semilla fija)…');
         const t = clamp(parseFloat(charSlider.value) / 100, 0, 1);
         const apSec = 0.02 + t * t * 0.6;
         const A = Math.max(1, Math.min(LAB_MAX_A, Math.round(apSec * sampleRate)));
         const f0 = Math.round(clamp(focusSec, 0, duration) * sampleRate);
-        if (labWorker) labWorker.terminate();
-        // Use the tested RayDrone Lab without replacing the Top 36 audio engine.
-        let labBytes;
         try {
-            labBytes = await fetchArrayBuffer('lab-b3833ed.wasm');
-            if (generation !== labGeneration) return;
-            labWorker = new Worker('lab-worker.js?v=b3833ed');
+            labWorker = new Worker('lab-worker.js?v=3');
         } catch (error) {
             if (generation !== labGeneration) return;
             labReadout.innerText = 'Error en el Lab: ' + error.message;
@@ -2118,20 +2033,25 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
                 labReadout.innerText = `Error en el Lab (wasm): ${d.message}`;
                 labRun.disabled = false;
             } else if (d.type === 'done') {
+                labClips = prepareLabAudio(d.target, d.noisy, d.clean);
                 labTarget = d.target; labA = A; labF0 = f0;
                 labCurves = { Ns: LAB_NS, ...d.curves };
                 labDrawPlot(); labUpdateReadout();
                 labRun.disabled = false;
-                [labTargetBtn, labNoisyBtn, labCleanBtn, labStopBtn, labCsvBtn].forEach((b) => b.disabled = false);
+                [labTargetBtn, labNoisyBtn, labCleanBtn, labStopBtn].forEach(b => b.disabled = !labClips);
+                labCsvBtn.disabled = false;
+                if (!labClips) labReadout.append(' · Sin referencia audible');
                 labWorker.terminate(); labWorker = null;
             }
         };
+        const start = Math.max(0, f0 - A);
+        const sample = sampleData.slice(start, f0 + A + LAB_GRAIN);
         labWorker.postMessage({
             type: 'run',
-            wasmBytes: labBytes, sample: sampleData, sampleRate,
-            f0, A, Ns: LAB_NS, trials: LAB_TRIALS, seed: LAB_SEED,
+            wasmBytes, sample, sampleRate,
+            f0: f0 - start, A, Ns: LAB_NS, trials: LAB_TRIALS, seed: LAB_SEED,
             methods: LAB_SERIES.map((s) => ({ k: s.k, id: s.id })),
-        });
+        }, [sample.buffer]);
     }
 
     // Export CSV de las curvas del Lab (para las figuras del paper, reproducible).
@@ -2139,8 +2059,8 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         if (!labCurves) return;
         const Ns = labCurves.Ns;
         let csv = `# RayDrone Convergence Lab\n`;
-        csv += `# aperture_ms=${(labA / sampleRate * 1000).toFixed(1)}, grain=${LAB_GRAIN}, trials=${LAB_TRIALS}, focus_s=${(labF0 / sampleRate).toFixed(3)}, sr=${sampleRate}, impl=wasm-engine, revision=b3833ed, sampler=discrete-v2, metric=pooled-rmse, seed=0x${LAB_SEED.toString(16)}\n`;
-        csv += `# slopes: ${LAB_SERIES.map((s) => `${s.k}=${labFitSlope(Ns, labCurves[s.k]).toFixed(4)}`).join(', ')}\n`;
+        csv += `# aperture_ms=${(labA / sampleRate * 1000).toFixed(1)}, grain=${LAB_GRAIN}, trials=${LAB_TRIALS}, focus_s=${(labF0 / sampleRate).toFixed(3)}, sr=${sampleRate}, impl=wasm-engine, revision=0.3.0, sampler=discrete-v2, metric=pooled-rmse, seed=0x${LAB_SEED.toString(16)}\n`;
+        csv += `# slopes: ${LAB_SERIES.map((s) => `${s.k}=${labFitSlope(Ns, labCurves[s.k])?.toFixed(4) ?? 'NA'}`).join(', ')}\n`;
         csv += 'N,' + LAB_SERIES.map((s) => s.k).join(',') + '\n';
         for (let i = 0; i < Ns.length; i++) {
             csv += Ns[i] + ',' + LAB_SERIES.map((s) => labCurves[s.k][i].toExponential(6)).join(',') + '\n';
@@ -2155,7 +2075,7 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
         html += `método        exponente   RMS@${Ns[last]}\n`;
         for (const s of LAB_SERIES) {
             const sl = labFitSlope(Ns, labCurves[s.k]);
-            html += `<span class="lab-series">${s.label.padEnd(12)} ${sl.toFixed(3).padStart(7)}   ${f(labCurves[s.k][last])}</span>\n`;
+            html += `<span class="lab-series">${s.label.padEnd(12)} ${(sl?.toFixed(3) ?? 'n/d').padStart(7)}   ${f(labCurves[s.k][last])}</span>\n`;
         }
         html += `<span class="lab-note">(Random ideal ≈ −0.50. Las demás pendientes dependen de la señal. Reverse puede tener sesgo.)</span></pre>`;
         labReadout.innerHTML = html;
@@ -2207,22 +2127,16 @@ FORM: Data-Sublime Instrument, full-width bench staging, concept seed daab2fb5.
 
     function labStop() { if (labAudio) { try { labAudio.stop(); } catch (e) {} try { labAudio.disconnect(); } catch (e) {} labAudio = null; } }
     async function labPlay(kind) {
-        if (!labTarget) return;
+        if (!labClips?.[kind]) return;
         const generation = labGeneration;
         await ensureEngine();
-        if (generation !== labGeneration || !labTarget) return;
         if (ctx.state === 'suspended') await ctx.resume();
+        if (generation !== labGeneration) return;
+        if (isPlaying) stop();
         labStop();
-        let g;
-        if (kind === 'target') g = labTarget;
-        else if (kind === 'noisy') g = labEstimate(labF0, labA, 4, 'random', null);
-        else g = labEstimate(labF0, labA, 256, 'random', null);
-        let peak = 1e-6;
-        for (let n = 0; n < labTarget.length; n++) peak = Math.max(peak, Math.abs(labTarget[n]));
-        const norm = 0.7 / peak;
+        const g = labClips[kind];
         const buf = ctx.createBuffer(1, g.length, sampleRate);
-        const ch = buf.getChannelData(0);
-        for (let n = 0; n < g.length; n++) ch[n] = g[n] * norm;
+        buf.getChannelData(0).set(g);
         const s = ctx.createBufferSource();
         s.buffer = buf; s.loop = true; s.connect(jsGain); s.start();
         labAudio = s;
