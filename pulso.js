@@ -105,6 +105,7 @@ function notify(text) {
   messageTimer = setTimeout(() => ($("toast").hidden = true), 2800);
 }
 function panel(title) {
+  dialog.classList.remove("midi-panel");
   dialog.querySelector("h2").textContent = title;
   content.replaceChildren();
   if (!dialog.open) dialog.showModal();
@@ -207,8 +208,7 @@ let state,
   held = new Map(),
   latched = 0,
   hold = true,
-  bank = [],
-  midi = null;
+  bank = [];
 let ctx,
   node,
   initializing,
@@ -848,42 +848,6 @@ window.onkeyup = (e) => release(e.code);
 window.onblur = () => {
   for (const k of [...held.keys()]) if (k !== "sustain") release(k);
 };
-async function connectMidi() {
-  dialog.close();
-  if (!navigator.requestMIDIAccess)
-    return notify("Este navegador no admite Web MIDI");
-  try {
-    activate();
-    if (!midi) midi = await navigator.requestMIDIAccess({ sysex: false });
-    function refresh() {
-      for (const k of [...held.keys()])
-        if (String(k).startsWith("midi:")) release(k);
-      const inputs = [...midi.inputs.values()];
-      $("midi").classList.toggle("on", inputs.length > 0);
-      for (const input of inputs) {
-        input.onmidimessage = ({ data: [status, n, v] }) => {
-          const id = "midi:" + input.id + ":" + (status & 15) + ":" + n;
-          if ((status & 240) === 144 && v > 0) press(id, { pitch: n });
-          else if ((status & 240) === 128 || ((status & 240) === 144 && !v))
-            release(id);
-          else if ((status & 240) === 176 && [120, 123].includes(n)) stop();
-        };
-      }
-      notify(
-        inputs.length
-          ? "MIDI conectado · " + inputs.length
-          : "Esperando teclado MIDI",
-      );
-    }
-    midi.onstatechange = (e) => {
-      if (e.port.type === "input") refresh();
-    };
-    refresh();
-  } catch {
-    notify("Acceso MIDI no disponible");
-  }
-}
-$("midi").onclick = connectMidi;
 function selectPreset(i) {
   current = (i + presets.length) % presets.length;
   state = { ...presets[current], knobs: [...presets[current].knobs] };
@@ -980,7 +944,7 @@ $("menu").onclick = () => {
     dialog.close();
     load();
   });
-  item("Conectar MIDI", connectMidi);
+  item("MIDI · Akai MPD218", () => $("midi").click());
   if (recordUrl) downloadLink();
   item(
     "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
