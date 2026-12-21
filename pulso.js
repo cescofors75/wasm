@@ -1,0 +1,1011 @@
+"use strict";
+const shapes = {
+  logo: "M1 12v1M4 8v8M7 5v14M10 2v20M13 6v12M16 9v6M19 5v14M22 9v6",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  down: "M5 9l7 7 7-7",
+  save: "M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5q0-2 2-2M8 3v6h8V3M7 21v-7h10v7",
+  upload: "M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4",
+  folder: "M2 7V5q0-1 2-1h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z",
+  export: "M12 3v13m-6-6 6 6 6-6M3 15v4q0 2 2 2h14q2 0 2-2v-4",
+  pause: "M6 4h3v16H6z M15 4h3v16h-3z",
+  play: "M6 3l14 9-14 9Z",
+  stop: "M5 5h14v14H5Z",
+  back: "M5 4v16M19 5 8 12l11 7Z",
+  loop: "M3 10V9q0-4 4-4h13m-4-4 4 4-4 4M21 14v1q0 4-4 4H4m4-4-4 4 4 4",
+  speaker: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8M19 5q7 7 0 14",
+  menu: "M3 7h18M3 12h18M3 17h18",
+  dots: "M4 12h.2M12 12h.2M20 12h.2",
+  plus: "M4 12h16M12 4v16",
+  zoom: "M17 10a7 7 0 1 0 0 .1M15 15l6 6M7 10h6M10 7v6",
+  expand: "M9 3H3v6M15 3h6v6M3 15v6h6M15 21h6v-6",
+  tune: "M3 5h6m4 0h8M3 12h10m4 0h4M3 19h2m4 0h12M9 3v4M17 10v4M6 17v4",
+  random:
+    "M2 6h3c6 0 7 12 13 12h4l-3-3m3 3-3 3M2 18h3q2 0 4-3M14 8q2-2 4-2h4l-3-3m3 3-3 3",
+  waves: "M2 7q3-3 6 0t6 0 7 0M2 12q3-3 6 0t6 0 7 0M2 17q3-3 6 0t6 0 7 0",
+  gem: "M2 9l5-6h10l5 6-10 12zM2 9h20M12 21 8 9l4-6 4 6z",
+  power: "M12 2v10M6 5a9 9 0 1 0 12 0",
+  edit: "M4 16L17 3l4 4-13 13-5 1zM14 6l4 4",
+  undo: "M9 5 3 11l6 6M3 11h11q7 0 7 8",
+  midi: "M21 12a9 9 0 1 1 0-.1M7 13v.2M17 13v.2M12 7v.2M8 9v.2M16 9v.2",
+};
+function icon(s, n = 20) {
+  return (
+    '<svg width="' +
+    n +
+    '" height="' +
+    n +
+    '" viewBox="0 0 24 24" fill="' +
+    (["pause", "play", "stop"].includes(s) ? "currentColor" : "none") +
+    '" stroke="currentColor" stroke-width="' +
+    ({ logo: 1.9, dots: 3.3 }[s] || 1.8) +
+    '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    shapes[s] +
+    '"/></svg>'
+  );
+}
+function wavHeader(frames, sr) {
+  const dataBytes = frames * 4;
+  const buf = new ArrayBuffer(44);
+  const dv = new DataView(buf);
+  const wstr = (o, s) => {
+    for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i));
+  };
+  wstr(0, "RIFF");
+  dv.setUint32(4, 36 + dataBytes, true);
+  wstr(8, "WAVE");
+  wstr(12, "fmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 2, true);
+  dv.setUint32(24, sr, true);
+  dv.setUint32(28, sr * 4, true);
+  dv.setUint16(32, 4, true);
+  dv.setUint16(34, 16, true);
+  wstr(36, "data");
+  dv.setUint32(40, dataBytes, true);
+  return buf;
+}
+
+function encodePcm16(l, r) {
+  const n = l.length;
+  const buf = new ArrayBuffer(n * 4);
+  const dv = new DataView(buf);
+  let o = 0;
+  for (let i = 0; i < n; i++) {
+    const lv = Math.max(-1, Math.min(1, l[i]));
+    const rv = Math.max(-1, Math.min(1, r ? r[i] : l[i]));
+    dv.setInt16(o, lv < 0 ? lv * 32768 : lv * 32767, true);
+    o += 2;
+    dv.setInt16(o, rv < 0 ? rv * 32768 : rv * 32767, true);
+    o += 2;
+  }
+  return buf;
+}
+const $ = (id) => document.getElementById(id),
+  q = (s) => document.querySelector(s),
+  all = (s) => [...document.querySelectorAll(s)];
+const clamp = (x, a, b) => Math.max(a, Math.min(x, b)),
+  pad = (x) => String(x).padStart(2, "0");
+const dialog = q("dialog"),
+  content = $("content"),
+  mobile = matchMedia("(max-width:760px)");
+for (const el of all("[data-icon]"))
+  el.innerHTML = icon(
+    el.dataset.icon,
+    el.closest(".brand") ? 42 : el.closest(".action") ? 20 : 17,
+  );
+for (const el of all("button[aria-label]"))
+  el.title = el.getAttribute("aria-label");
+let messageTimer;
+function notify(text) {
+  $("toast").hidden = false;
+  $("toast").textContent = text;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => ($("toast").hidden = true), 2800);
+}
+function panel(title) {
+  dialog.querySelector("h2").textContent = title;
+  content.replaceChildren();
+  if (!dialog.open) dialog.showModal();
+}
+function item(text, fn) {
+  const b = document.createElement(fn ? "button" : "p");
+  b.textContent = text;
+  if (fn) {
+    b.className = "button";
+    b.onclick = fn;
+  }
+  content.append(b);
+  return b;
+}
+$("close").onclick = () => dialog.close();
+const materials = ["Natural", "Metal", "Madera", "Cristal", "Agua", "Plasma"];
+const effects = [
+  "Shimmer",
+  "Delay",
+  "Chorus",
+  "Phaser",
+  "Flanger",
+  "Sin efecto",
+];
+const labels = ["Carácter", "Movimiento", "Espacio", "Volumen"];
+const notes = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+const roots = [
+  "Do",
+  "Do♯",
+  "Re",
+  "Mi♭",
+  "Mi",
+  "Fa",
+  "Fa♯",
+  "Sol",
+  "La♭",
+  "La",
+  "Si♭",
+  "Si",
+];
+const scales = roots
+  .map((n) => n + " menor")
+  .concat(roots.map((n) => n + " mayor"));
+const options = { material: materials, scale: scales, fx: effects };
+for (const [id, names] of Object.entries(options)) {
+  names.forEach((v, i) => $(id).add(new Option(v, i)));
+  $(id).onchange = () => {
+    state[id] = +$(id).value;
+    if (id === "scale") {
+      latched = 0;
+      held.clear();
+      makePads();
+      updateNotes();
+    }
+    syncSound();
+  };
+}
+const presets = [
+  ["Mar de fons", [68, 42, 76, 58], 3, 2, 0, 96, 0.485],
+  ["Fusta", [40, 26, 38, 64], 2, 9, 1, 86, 0.49],
+  ["Vidre", [81, 22, 82, 57], 3, 12, 2, 108, 0.61],
+  ["Ferrous", [33, 68, 31, 56], 1, 4, 3, 118, 0.73],
+  ["Cala fosca", [58, 16, 87, 64], 4, 0, 0, 74, 0.22],
+  ["Plasma", [72, 81, 44, 54], 5, 7, 4, 128, 0.4],
+  ["Origen", [50, 0, 0, 62], 0, 2, 5, 96, 0.3],
+].map(([name, knobs, material, scale, fx, bpm, focus]) => ({
+  name,
+  knobs,
+  material,
+  scale,
+  fx,
+  bpm,
+  focus,
+  oct: 3,
+}));
+const factory = presets.length,
+  storageKey = "raydrone-pulso-2027-v1";
+try {
+  for (const p of JSON.parse(localStorage.getItem(storageKey) || "[]")) {
+    if (
+      typeof p.name === "string" &&
+      Array.isArray(p.knobs) &&
+      p.knobs.length === 4 &&
+      p.knobs.every((v) => Number.isFinite(v) && v >= 0 && v <= 100) &&
+      Object.keys(options).every(
+        (k) => Number.isInteger(p[k]) && options[k][p[k]],
+      ) &&
+      p.focus >= 0 &&
+      p.focus <= 1 &&
+      p.oct >= 1 &&
+      p.oct <= 6 &&
+      p.bpm >= 40 &&
+      p.bpm <= 240
+    )
+      presets.push(p);
+  }
+} catch {}
+let state,
+  current = 0,
+  held = new Map(),
+  latched = 0,
+  hold = true,
+  bank = [],
+  midi = null;
+let ctx,
+  node,
+  initializing,
+  loaded = false,
+  loadingId = 0,
+  sample,
+  duration = 0,
+  sourceName = "Muestra original",
+  peaks;
+let playing = false,
+  loop = false,
+  anchor = 0,
+  startTime = 0,
+  rec = false,
+  finishing = false,
+  parts = [],
+  frames = 0,
+  recordUrl,
+  recordName,
+  vu = 0;
+function post(type, props) {
+  node?.port.postMessage({ type, ...props });
+}
+function params() {
+  // Pulso applies 5x cloud gain before the engine output stage, including WAV capture.
+  const t = state.knobs[0] / 100,
+    grainMs = 80 + t * 120;
+  post("params", {
+    cloud: true,
+    focus: state.focus * duration,
+    aperture: 0.02 + t * t * 0.6,
+    grainMs,
+    grainRate: playing ? 1 : 0,
+    gain: 7.5 / Math.sqrt(((140 + t * 260) * grainMs) / 1000),
+    master: state.knobs[3] / 100,
+  });
+}
+function syncSound() {
+  if (!node) return;
+  let [, v, s] = state.knobs,
+    fx = state.fx;
+  post("material", { kind: state.material, amount: 1 });
+  post("space", { width: s * 0.0078, oct: fx === 0 ? 0.34 : 0 });
+  post("reverb", { wet: s * 0.0072 });
+  post("modulation", {
+    mode: v < 2 ? 0 : 1,
+    target: 0,
+    rate: 0.1 + v * 0.006,
+    depth: v * 0.0045,
+    attack: 0.03,
+    release: 0.3,
+  });
+  post("effects", {
+    delayWet: fx === 1 ? 0.4 : 0,
+    delayTime: 30 / state.bpm,
+    delayFeedback: 0.42,
+    chorusWet: fx === 2 ? 0.55 : v * 0.0022,
+    chorusRate: 0.25,
+    chorusDepth: 0.008,
+  });
+  post("advancedfx", {
+    flangerWet: fx === 4 ? 0.55 : 0,
+    flangerRate: 0.18,
+    flangerDepth: 0.004,
+    phaserWet: fx === 3 ? 0.6 : 0,
+    phaserRate: 0.22,
+    phaserDepth: 0.72,
+    drive: 0,
+    resonatorWet: 0,
+    resonatorHz: 440,
+    resonatorDecay: 0.3,
+  });
+  params();
+}
+function processInfo({ data: d }) {
+  if (d.type === "recdata") {
+    if (d.l.length) {
+      parts.push(encodePcm16(d.l, d.r));
+      frames += d.l.length;
+    }
+    if (d.done) {
+      rec = finishing = false;
+      paintTransport();
+      if (!frames) return notify("Grabación vacía");
+      if (recordUrl) URL.revokeObjectURL(recordUrl);
+      recordUrl = URL.createObjectURL(
+        new Blob([wavHeader(frames, d.sr), ...parts], { type: "audio/wav" }),
+      );
+      recordName = "RayDrone-Pulso-" + Date.now() + ".wav";
+      parts = [];
+      panel("Grabación lista");
+      item(
+        (frames / d.sr).toFixed(1) +
+          " s · WAV estéreo · " +
+          d.sr +
+          " Hz" +
+          (d.limited ? " · Límite de 5 min" : ""),
+      );
+      downloadLink();
+    }
+  } else if (d.type === "enginemismatch")
+    notify("Error del motor · " + d.messageType);
+  else if (d.level != null) vu = Math.max(vu, d.level);
+}
+function downloadLink() {
+  const a = document.createElement("a");
+  a.textContent = "Descargar WAV";
+  a.className = "button";
+  a.href = recordUrl;
+  a.download = recordName;
+  content.append(a);
+}
+async function bytes(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw Error("No se pudo cargar " + url);
+  return res.arrayBuffer();
+}
+async function init() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!ctx.audioWorklet)
+    throw Error("Se necesita un navegador con AudioWorklet y HTTPS");
+  if (!initializing)
+    initializing = (async () => {
+      const [wasmBytes] = await Promise.all([
+        bytes("raydrone.wasm"),
+        ctx.audioWorklet.addModule("processor.js"),
+      ]);
+      node = new AudioWorkletNode(ctx, "raydrone", {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        processorOptions: { wasmBytes },
+      });
+      node.onprocessorerror = () => {
+        stop();
+        notify("Fallo de audio. Recarga la página.");
+      };
+      node.port.onmessage = processInfo;
+      node.connect(ctx.destination);
+      post("window", {
+        data: Float32Array.from(
+          { length: 2048 },
+          (_, i) => 0.5 * (1 - Math.cos((2 * Math.PI * i) / 2047)),
+        ),
+      });
+      post("mode", { value: 1 });
+      post("top36inertia", { value: 0.25 });
+    })().catch((e) => {
+      initializing = null;
+      throw e;
+    });
+  return initializing;
+}
+function activate() {
+  if (!ctx) return;
+  if (ctx.state !== "running")
+    ctx.resume().catch(() => notify("Toca Play para activar el audio"));
+}
+async function load(file) {
+  const id = ++loadingId;
+  stop();
+  latched = hold ? 0 : null;
+  updateNotes();
+  $("loading").hidden = false;
+  $("loading").textContent = "Cargando muestra…";
+  loaded = false;
+  try {
+    const [, raw] = await Promise.all([
+      init(),
+      file ? file.arrayBuffer() : bytes("data/default.mp3"),
+    ]);
+    if (id !== loadingId) return;
+    const buf = await ctx.decodeAudioData(raw);
+    if (id !== loadingId) return;
+    const n = Math.min(buf.length, 8000000);
+    if (n < 2) throw Error("Audio vacío");
+    sample = new Float32Array(n);
+    for (let channel = 0; channel < buf.numberOfChannels; channel++) {
+      const data = buf.getChannelData(channel);
+      for (let j = 0; j < n; j++) sample[j] += data[j] / buf.numberOfChannels;
+    }
+    duration = n / buf.sampleRate;
+    sourceName = file ? file.name : "Muestra original";
+    post("sample", { data: sample, sampleRate: buf.sampleRate });
+    loaded = true;
+    syncSound();
+    updateNotes();
+    $("loading").hidden = true;
+    drawWave();
+    showFocus();
+    if (n < buf.length)
+      notify(
+        "Se usan los primeros " + duration.toFixed(1) + " s de la muestra",
+      );
+    else if (file) notify("Lista · " + file.name);
+  } catch (e) {
+    if (id !== loadingId) return;
+    loaded = !!sample;
+    $("loading").hidden = loaded;
+    $("loading").textContent = "Toca para cargar una muestra";
+    notify("No se pudo abrir el audio. Prueba otro archivo.");
+    console.error(e);
+  }
+}
+$("load").onclick = () => $("file").click();
+$("file").onchange = (e) => {
+  const f = e.target.files[0];
+  if (f) {
+    load(f);
+    e.target.value = "";
+  }
+};
+function toggleRec() {
+  if (!loaded || finishing) return;
+  if (!rec) {
+    activate();
+    parts = [];
+    frames = 0;
+    rec = true;
+    post("record", { on: true });
+    if (!playing) play();
+    notify("Grabando WAV · pulsa de nuevo para terminar");
+  } else {
+    finishing = true;
+    post("record", { on: false });
+  }
+  paintTransport();
+}
+function paintTransport() {
+  $("play").innerHTML = icon(playing ? "pause" : "play", 20);
+  $("play").title = playing ? "Pausa" : "Reproducir";
+  $("play").setAttribute("aria-label", $("play").title);
+  $("rec").setAttribute("aria-pressed", rec);
+  $("rec").title = rec ? "Terminar grabación" : "Grabar WAV";
+  $("rec").setAttribute("aria-label", $("rec").title);
+  $("loop").setAttribute("aria-pressed", loop);
+}
+function resetSweep() {
+  anchor = state.focus;
+  startTime = ctx?.currentTime || 0;
+}
+function play() {
+  if (!loaded) return notify("Espera a que termine de cargar la muestra");
+  activate();
+  playing = true;
+  resetSweep();
+  params();
+  paintTransport();
+}
+function pause() {
+  playing = false;
+  params();
+  paintTransport();
+}
+function stop() {
+  held.clear();
+  latched = null;
+  updateNotes();
+  pause();
+  if (rec) toggleRec();
+}
+$("play").onclick = () => (playing ? pause() : play());
+$("stop").onclick = () => {
+  stop();
+  seek(0);
+};
+$("back").onclick = () => seek(0);
+$("rec").onclick = toggleRec;
+$("loop").onclick = () => {
+  loop = !loop;
+  resetSweep();
+  paintTransport();
+  notify(loop ? "Barrido en bucle · 8 compases" : "Foco fijo");
+};
+function seek(value) {
+  state.focus = clamp(value, 0, 1);
+  resetSweep();
+  params();
+  showFocus();
+}
+function showFocus() {
+  $("cursor").style.left = 100 * state.focus + "%";
+  $("wave").setAttribute("aria-valuenow", Math.round(100 * state.focus));
+  const s = duration * state.focus;
+  $("time").textContent =
+    pad(Math.floor(s / 60)) +
+    ":" +
+    pad(Math.floor(s % 60)) +
+    "." +
+    (Math.floor(s * 10) % 10);
+}
+function drawWave() {
+  if (!sample) return;
+  const canvas = q("canvas"),
+    w = canvas.clientWidth,
+    h = canvas.clientHeight,
+    c = canvas.getContext("2d");
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  c.scale(2, 2);
+  const count = Math.floor(w / 2.7);
+  peaks = new Float32Array(count);
+  let max = 0.001;
+  for (let i = 0; i < sample.length; i++) {
+    const index = Math.floor((i * count) / sample.length),
+      v = Math.abs(sample[i]);
+    if (v > peaks[index]) peaks[index] = v;
+    if (v > max) max = v;
+  }
+  for (let x = 0; x < w; x += 5)
+    for (let y = 1; y < h; y += 5) {
+      c.fillStyle = "#ccffc622";
+      c.fillRect(x, y, 1, 1);
+    }
+  peaks.forEach((v, i) => {
+    const a = Math.max(1, h * (v / max) ** 0.75);
+    c.fillStyle = "#d8e598";
+    c.fillRect((i * w) / count, (h - a) / 2, 1.8, a);
+  });
+}
+let lastFrame = 0;
+function tick(t) {
+  requestAnimationFrame(tick);
+  if (t - lastFrame < 33) return;
+  lastFrame = t;
+  if (playing && loop) {
+    const phase = ((ctx.currentTime - startTime) * state.bpm) / (60 * 32);
+    state.focus =
+      anchor + (1 - anchor) * 0.5 * (1 - Math.cos(2 * Math.PI * phase));
+    showFocus();
+    params();
+  }
+  $("meter").style.setProperty(
+    "--vu",
+    clamp(100 + 34 * Math.log10(vu + 1e-6), 0, 100) + "%",
+  );
+  vu *= 0.8;
+}
+const wave = $("wave");
+function scrub(e) {
+  const rect = wave.getBoundingClientRect();
+  seek((e.clientX - rect.left) / rect.width);
+}
+wave.onpointerdown = (e) => {
+  if (!loaded) return $("file").click();
+  wave.setPointerCapture(e.pointerId);
+  scrub(e);
+};
+wave.onpointermove = (e) => {
+  if (wave.hasPointerCapture(e.pointerId)) scrub(e);
+};
+wave.onkeydown = (e) => {
+  if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    seek(state.focus + (e.key === "ArrowRight" ? 0.01 : -0.01));
+  }
+};
+function createDials() {
+  labels.forEach((name, i) => {
+    const el = document.createElement("div");
+    el.className = "dial";
+    el.tabIndex = 0;
+    el.role = "slider";
+    el.setAttribute("aria-label", name);
+    el.setAttribute("aria-valuemin", 0);
+    el.setAttribute("aria-valuemax", 100);
+    el.title = "Arrastra hacia arriba o abajo · doble clic para restaurar";
+    el.innerHTML =
+      '<div class="face"></div><div class="cap"><b></b></div><span>' +
+      name +
+      "</span>";
+    let start;
+    function set(v) {
+      state.knobs[i] = clamp(Math.round(v), 0, 100);
+      paintDials();
+      syncSound();
+    }
+    el.onpointerdown = (e) => {
+      el.setPointerCapture(e.pointerId);
+      start = { y: e.clientY, x: e.clientX, v: state.knobs[i] };
+    };
+    el.onpointermove = (e) => {
+      if (el.hasPointerCapture(e.pointerId))
+        set(
+          start.v +
+            (start.y - e.clientY + e.clientX - start.x) /
+              (e.shiftKey ? 6 : 1.55),
+        );
+    };
+    el.ondblclick = () => set(presets[current].knobs[i]);
+    el.onkeydown = (e) => {
+      const delta = {
+        ArrowDown: -1,
+        ArrowLeft: -1,
+        ArrowRight: 1,
+        ArrowUp: 1,
+        Home: -100,
+        End: 100,
+        PageUp: 10,
+        PageDown: -10,
+      }[e.key];
+      if (delta) {
+        e.preventDefault();
+        set(state.knobs[i] + delta);
+      }
+    };
+    q(".knobs").append(el);
+  });
+}
+function paintDials() {
+  all(".dial").forEach((el, i) => {
+    const v = state.knobs[i];
+    el.style.setProperty("--a", v * 2.7 - 135 + "deg");
+    el.querySelector("b").textContent = v;
+    el.setAttribute("aria-valuenow", v);
+  });
+}
+const chords = {
+  m: [0, 3, 7],
+  "": [0, 4, 7],
+  7: [0, 4, 7, 10],
+  m9: [0, 3, 7, 10, 14],
+  maj9: [0, 4, 7, 11, 14],
+};
+const minor = [
+  [0, "m"],
+  [3, ""],
+  [-2, ""],
+  [7, "m"],
+  [-4, ""],
+  [5, "m"],
+  [7, "7"],
+  [0, "m9"],
+];
+const major = [
+  [0, ""],
+  [5, ""],
+  [7, ""],
+  [-3, "m"],
+  [2, "m"],
+  [4, "m"],
+  [7, "7"],
+  [0, "maj9"],
+];
+function makePads() {
+  const root = (state.scale % 12) + 12 * (state.oct + 1);
+  bank = (state.scale < 12 ? minor : major).map(([interval, quality]) => {
+    let r = root + interval;
+    if (r < 12 * (state.oct + 1)) r += 12;
+    if (r >= 12 * (state.oct + 2)) r -= 12;
+    return {
+      name: notes[r % 12] + quality,
+      pitches: chords[quality].map((n) => n + r),
+    };
+  });
+  q(".pads").innerHTML = bank
+    .map(
+      (ch, i) =>
+        '<button data-pad="' +
+        i +
+        '" aria-label="Acorde ' +
+        ch.name +
+        '"><span class="title mono">0' +
+        (i + 1) +
+        '<i class="dot"></i></span><b>' +
+        ch.name +
+        "</b></button>",
+    )
+    .join("");
+}
+function makeKeys() {
+  const num = mobile.matches ? 8 : 15;
+  let html = "";
+  function key(n, black, style = "") {
+    const val = 12 * (state.oct + 1) + n;
+    return (
+      '<button data-note="' +
+      val +
+      '" aria-label="' +
+      notes[val % 12] +
+      (Math.floor(val / 12) - 1) +
+      '" class="' +
+      (black ? "black" : "white") +
+      '" style="' +
+      style +
+      '">' +
+      (n % 12 ? "" : "<span>Do" + (state.oct + n / 12) + "</span>") +
+      "</button>"
+    );
+  }
+  for (let i = 0; i < num; i++) {
+    const n = 12 * Math.floor(i / 7) + [0, 2, 4, 5, 7, 9, 11][i % 7];
+    html += key(n, false);
+    if (i < num - 1 && ![2, 6].includes(i % 7))
+      html += key(
+        n + 1,
+        true,
+        "left:" +
+          ((mobile.matches ? 2 : 0.5) +
+            ((i + 1) * (mobile.matches ? 96 : 99)) / num) +
+          "%",
+      );
+  }
+  q(".keys").innerHTML = html;
+  $("octave").textContent = "OCT " + state.oct;
+  for (let id of ["higher", "plus"]) $(id).disabled = state.oct >= 6;
+  for (let id of ["lower", "minus"]) $(id).disabled = state.oct <= 1;
+}
+function updateNotes() {
+  const active = [...held.values()];
+  const lastPad = active.filter((v) => v.pad != null).at(-1)?.pad ?? latched;
+  const pitches = active.flatMap((v) => (v.pitch == null ? [] : [v.pitch]));
+  if (!pitches.length && lastPad != null)
+    pitches.push(...bank[lastPad].pitches);
+  const unique = [...new Set(pitches)].sort((a, b) => a - b);
+  post("keys", {
+    data: Float32Array.from(unique, (n) => 2 ** ((n - 60) / 12)),
+  });
+  const chord =
+    lastPad != null && unique.join() == bank[lastPad].pitches.join()
+      ? lastPad
+      : null;
+  for (const el of all("[data-pad]")) {
+    const i = +el.dataset.pad,
+      selected = i === chord;
+    el.className = selected ? "orange" : i >= 6 ? "dark" : "";
+    el.setAttribute("aria-pressed", selected);
+  }
+  for (const el of all("[data-note]")) {
+    const pressed = unique.includes(+el.dataset.note);
+    el.classList.toggle("pressed", pressed);
+    el.setAttribute("aria-pressed", pressed);
+  }
+  $("notes").textContent =
+    chord != null
+      ? bank[chord].name
+      : unique.map((n) => notes[n % 12]).join(" ") || "Libre";
+}
+function press(id, value) {
+  if (!loaded) return notify("Cargando muestra…");
+  if (!playing) play();
+  if (hold && value.pad != null) {
+    latched = value.pad;
+    held.delete("sustain");
+  } else {
+    if (value.pitch != null) held.delete("sustain");
+    held.set(id, value);
+  }
+  updateNotes();
+}
+function release(id) {
+  const value = held.get(id);
+  if (!value) return;
+  held.delete(id);
+  if (
+    hold &&
+    value.pitch != null &&
+    ![...held.values()].some((v) => v.pitch != null)
+  )
+    held.set("sustain", value);
+  updateNotes();
+  if (!hold && !held.size) pause();
+}
+for (const el of [q(".keys"), q(".pads")]) {
+  const button = (e) => e.target.closest("button");
+  const trigger = (b, id) =>
+    press(
+      id,
+      b.dataset.pad != null
+        ? { pad: +b.dataset.pad }
+        : { pitch: +b.dataset.note },
+    );
+  el.onpointerdown = (e) => {
+    const b = button(e);
+    if (!b || e.button !== 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    trigger(b, e.pointerId);
+  };
+  el.onpointermove = (e) => {
+    if (!el.hasPointerCapture(e.pointerId)) return;
+    const b = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest("button");
+    if (b && el.contains(b)) trigger(b, e.pointerId);
+  };
+  el.onlostpointercapture = (e) => release(e.pointerId);
+  el.onclick = (e) => {
+    if (e.detail === 0 && button(e)) {
+      trigger(button(e), "access");
+      setTimeout(() => release("access"), 500);
+    }
+  };
+}
+function changeOct(d) {
+  const old = state.oct;
+  state.oct = clamp(old + d, 1, 6);
+  held.clear();
+  makeKeys();
+  makePads();
+  updateNotes();
+}
+$("higher").onclick = $("plus").onclick = () => changeOct(1);
+$("lower").onclick = $("minus").onclick = () => changeOct(-1);
+$("hold").onclick = () => {
+  hold = !hold;
+  $("hold").setAttribute("aria-pressed", hold);
+  if (!hold) {
+    latched = null;
+    held.clear();
+    updateNotes();
+    pause();
+  }
+  notify(hold ? "Notas sostenidas" : "El sonido se detiene al soltar");
+};
+const keyboard = "awsedftgyhujkolp";
+window.onkeydown = (e) => {
+  if (
+    dialog.open ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.repeat ||
+    e.target.matches("input,select")
+  )
+    return;
+  let key = e.key.toLowerCase(),
+    n = keyboard.indexOf(key);
+  if (n !== -1) press(e.code, { pitch: 12 * (state.oct + 1) + n });
+  else if (/^[1-8]$/.test(key)) press(e.code, { pad: Number(key) - 1 });
+  else if (e.code === "Space" && !e.target.closest("button")) {
+    e.preventDefault();
+    $("play").click();
+  } else if (e.code === "Escape") stop();
+};
+window.onkeyup = (e) => release(e.code);
+window.onblur = () => {
+  for (const k of [...held.keys()]) if (k !== "sustain") release(k);
+};
+async function connectMidi() {
+  dialog.close();
+  if (!navigator.requestMIDIAccess)
+    return notify("Este navegador no admite Web MIDI");
+  try {
+    activate();
+    if (!midi) midi = await navigator.requestMIDIAccess({ sysex: false });
+    function refresh() {
+      for (const k of [...held.keys()])
+        if (String(k).startsWith("midi:")) release(k);
+      const inputs = [...midi.inputs.values()];
+      $("midi").classList.toggle("on", inputs.length > 0);
+      for (const input of inputs) {
+        input.onmidimessage = ({ data: [status, n, v] }) => {
+          const id = "midi:" + input.id + ":" + (status & 15) + ":" + n;
+          if ((status & 240) === 144 && v > 0) press(id, { pitch: n });
+          else if ((status & 240) === 128 || ((status & 240) === 144 && !v))
+            release(id);
+          else if ((status & 240) === 176 && [120, 123].includes(n)) stop();
+        };
+      }
+      notify(
+        inputs.length
+          ? "MIDI conectado · " + inputs.length
+          : "Esperando teclado MIDI",
+      );
+    }
+    midi.onstatechange = (e) => {
+      if (e.port.type === "input") refresh();
+    };
+    refresh();
+  } catch {
+    notify("Acceso MIDI no disponible");
+  }
+}
+$("midi").onclick = connectMidi;
+function selectPreset(i) {
+  current = (i + presets.length) % presets.length;
+  state = { ...presets[current], knobs: [...presets[current].knobs] };
+  for (const id in options) $(id).value = state[id];
+  $("preset").textContent = pad(current + 1) + " " + state.name;
+  $("tempo").textContent = state.bpm + " BPM";
+  latched = hold ? 0 : null;
+  held.clear();
+  paintDials();
+  makePads();
+  makeKeys();
+  updateNotes();
+  syncSound();
+  showFocus();
+  resetSweep();
+}
+$("prev").onclick = () => selectPreset(current - 1);
+$("next").onclick = () => selectPreset(current + 1);
+$("preset").onclick = () => {
+  panel("Sonidos");
+  presets.forEach((p, i) =>
+    item(pad(i + 1) + " · " + p.name, () => {
+      selectPreset(i);
+      dialog.close();
+    }),
+  );
+};
+function edit(title, description, value, label, fn, num = false) {
+  panel(title);
+  item(description);
+  const input = document.createElement("input");
+  input.value = value;
+  input.maxLength = 28;
+  input.setAttribute("aria-label", title);
+  if (num) {
+    input.type = "number";
+    input.min = 40;
+    input.max = 240;
+  }
+  content.append(input);
+  const submit = item(label, () => {
+    if (!input.value.trim() || !input.reportValidity()) return;
+    if (fn(input.value.trim())) dialog.close();
+  });
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") submit.click();
+  };
+  input.focus();
+  input.select();
+}
+$("save").onclick = () =>
+  edit(
+    "Guardar ajustes",
+    "Se guardan en este navegador. La muestra de audio queda fuera del preset.",
+    state.name,
+    "Guardar como nuevo",
+    (name) => {
+      const p = { ...state, name, knobs: [...state.knobs] };
+      try {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify([...presets.slice(factory), p]),
+        );
+      } catch {
+        notify("No hay almacenamiento disponible");
+        return false;
+      }
+      presets.push(p);
+      current = presets.length - 1;
+      $("preset").textContent = pad(current + 1) + " " + name;
+      notify("Ajustes guardados");
+      return true;
+    },
+  );
+$("tempo").onclick = () =>
+  edit(
+    "Tempo",
+    "De 40 a 240 BPM. Controla el delay y el barrido en bucle.",
+    state.bpm,
+    "Aplicar",
+    (v) => {
+      state.bpm = Number(v);
+      $("tempo").textContent = v + " BPM";
+      syncSound();
+      resetSweep();
+      return true;
+    },
+    true,
+  );
+$("menu").onclick = () => {
+  panel("Pulso · RD–27");
+  item(sourceName + " · " + duration.toFixed(1) + " s");
+  item("Restaurar muestra original", () => {
+    dialog.close();
+    load();
+  });
+  item("Conectar MIDI", connectMidi);
+  if (recordUrl) downloadLink();
+  item(
+    "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
+  );
+  item(
+    "HOLD sostiene la última nota. Usa 1–8 para acordes y A W S E D F para el piano. Pulsa el botón rojo para iniciar y terminar la grabación.",
+  );
+  const a = document.createElement("a");
+  a.textContent = "Abrir el estudio completo · versión anterior";
+  a.href = "https://wasm-neon.vercel.app/";
+  a.rel = "noopener";
+  a.target = "_blank";
+  content.append(a);
+};
+function resize() {
+  q("main").classList.toggle("mobile", mobile.matches);
+  makeKeys();
+  updateNotes();
+  drawWave();
+}
+q("main").classList.toggle("mobile", mobile.matches);
+createDials();
+selectPreset(0);
+paintTransport();
+load();
+mobile.addEventListener("change", resize);
+new ResizeObserver(drawWave).observe(wave);
+requestAnimationFrame(tick);
