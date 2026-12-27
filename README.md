@@ -1,32 +1,29 @@
-# Grainray
+# Pulso 2027 · RayDrone 0.3.1
 
-[Estudio web](https://wasm-neon.vercel.app/) · [Fuente de RayDrone](https://github.com/cescofors75/RayDrone) · [SDK](SDK.md)
+[Motor de audio](https://github.com/cescofors75/RayDrone) · [SDK](SDK.md) · [Origen de la compilación](raydrone-source.json)
 
-Este repositorio publica el estudio de RayDrone. El estudio y el laboratorio
-usan el mismo módulo WebAssembly. El archivo [raydrone-source.json](raydrone-source.json)
-identifica el commit de origen y los SHA-256 de los 13 archivos generados.
+Esta rama contiene la interfaz de Pulso para RayDrone y el mapeo MIDI del Akai MPD218. Con HOLD apagado, soltar la última nota detiene la reproducción iniciada desde los pads o el teclado. Play permite mantener el transporte en marcha. El pad 16 de la asignación estándar activa Stop.
 
 ## Probar la distribución
 
-Ejecuta `python3 -m http.server 8080 --bind 127.0.0.1` y abre
-[localhost](http://127.0.0.1:8080/). En Windows también puedes usar
-`start_wasm_server.bat`. El motor ya está compilado.
+Ejecuta `python3 -m http.server 8328 --bind 127.0.0.1` y abre
+[localhost](http://127.0.0.1:8328/). El motor ya está compilado.
+Para probar el control MIDI sin hardware, ejecuta en otra terminal
+`python3 .audit/midi_pulso.py` con Playwright y Chromium instalados.
+La variable `CHROMIUM_BIN` permite elegir el ejecutable.
 
-## Publicar una revisión
+## Actualizar el motor
 
-Los cambios en la interfaz, el SDK, el DSP, el plugin y las pruebas se hacen en
-[RayDrone](https://github.com/cescofors75/RayDrone). Clona ambos repositorios en
-carpetas contiguas llamadas `RayDrone` y `wasm`. Desde un commit limpio de RayDrone
-con Rust 1.100.1, el destino wasm32-unknown-unknown, Node 24 y Python 3, ejecuta
+Usa dos directorios contiguos, `RayDrone` y `wasm`. En el segundo, trabaja sobre una rama derivada de `pulso-2027`. En el primero, parte de un commit limpio con Rust 1.100.1, el destino wasm32-unknown-unknown, Node 24 y Python 3.
 
 ```bash
 node wasm/test_all.mjs
 node formal/check.cjs
-python3 tools/export_web.py ../wasm
-python3 tools/export_web.py ../wasm --check
+python3 tools/export_web.py ../wasm --pulso
+python3 tools/export_web.py ../wasm --pulso --check
+node formal/compare.cjs ../wasm/raydrone.wasm
 ```
 
-Revisa el diff de este repositorio y la vista previa antes de fusionar en main.
-La integración continua recompila desde la revisión indicada y comprueba todo
-el manifiesto. El historial de ensayos, las figuras y los renders se conservan
-como material de referencia de las versiones en las que se produjeron.
+El exportador copia 12 archivos compartidos, incluido el WASM. Conserva los cuatro archivos propios de Pulso y registra sus SHA-256 junto con la revisión de origen. Revisa los cambios en `index.html`, `pulso.js`, `pulso-midi.js` y `pulso.css` antes de regenerar el manifiesto. El campo `interface.base` indica el origen histórico de la interfaz. El campo `revision` identifica la versión exacta del motor.
+
+Comprueba la vista previa antes de integrar los cambios en `pulso-2027`.

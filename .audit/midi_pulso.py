@@ -43,6 +43,29 @@ with sync_playwright() as pw:
  ev('msg(144,36,90,kb)');assert ev("playing&&$('notes').textContent==='C'")
  ev('msg(128,36,10,kb)');assert not ev('playing')
  print('16 pads, 6 CC, note-off and concurrent MIDI keyboard OK')
+ # Momentary notes must survive changes of layout until their own Note Off.
+ ev('hit(51); selectPreset(0); seek(.45)')
+ ev('''window.meter=ctx.createAnalyser();meter.fftSize=2048;node.connect(meter);
+ window.rms=()=>{const v=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(v);
+ return Math.sqrt(v.reduce((s,x)=>s+x*x,0)/v.length)}''')
+ for change in ['hit(49)', 'hit(45)', "$('scale').selectedIndex=0;$('scale').dispatchEvent(new Event('change'))"]:
+  ev('selectPreset(0); msg(153,36,110)')
+  page.wait_for_function('rms()>.001',timeout=6000)
+  ev(change)
+  assert ev('playing && held.size===1 && !hold')
+  ev('msg(137,36,0)')
+  assert ev('!playing && !held.size && latched===null')
+  page.wait_for_function('rms()===0',timeout=2500)
+  page.wait_for_timeout(450)  # No echo after releasing the Fusta preset.
+  assert ev('rms()===0')
+ ev('msg(153,36,110);msg(144,67,90,kb);hit(48);msg(153,36,0)')
+ assert ev('playing && held.size===1')
+ ev('msg(128,67,0,kb)')
+ assert ev('!playing && !held.size')
+ ev('hit(50);msg(153,36,110);hit(45);msg(137,36,0)')
+ assert ev('playing && !held.size')
+ ev('hit(51);selectPreset(0)')
+ print('Momentary note release, sound level, held chords and manual Play OK')
  page.click('#map-notes-0');ev('hit(70)')
  assert not ev('playing')
  ev('msg(144,70,111)');assert ev("playing&&$('notes').textContent==='Dm'")

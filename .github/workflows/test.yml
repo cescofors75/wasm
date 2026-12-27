@@ -1,4 +1,4 @@
-name: Verify Grainray distribution
+name: Verify Pulso distribution and MIDI
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -24,4 +24,21 @@ jobs:
         with:
           toolchain: '1.100.1'
           targets: wasm32-unknown-unknown
-      - run: python3 source/tools/export_web.py site --check
+      - run: python3 source/tools/export_web.py site --pulso --check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check MPD218 mappings, note release and real worklet audio
+        shell: bash
+        run: |
+          python -m pip install playwright==1.56.0
+          if command -v google-chrome >/dev/null; then
+            export CHROMIUM_BIN="$(command -v google-chrome)"
+          else
+            python -m playwright install --with-deps chromium --only-shell
+          fi
+          python -m http.server 8328 --bind 127.0.0.1 --directory site &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8328/ -o /dev/null
+          python site/.audit/midi_pulso.py http://127.0.0.1:8328/
