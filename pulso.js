@@ -1,4 +1,7 @@
 "use strict";
+// Keep the worklet and WASM on the same cache key as the running interface.
+const pulsoVersion = new URL(document.currentScript.src).searchParams.get("v");
+const runtimeQuery = pulsoVersion ? "?v=" + encodeURIComponent(pulsoVersion) : "";
 const shapes = {
   logo: "M1 12v1M4 8v8M7 5v14M10 2v20M13 6v12M16 9v6M19 5v14M22 9v6",
   left: "M15 5l-7 7 7 7",
@@ -155,8 +158,8 @@ for (const [id, names] of Object.entries(options)) {
   $(id).onchange = () => {
     state[id] = +$(id).value;
     if (id === "scale") {
-      latched = 0;
-      held.clear();
+      latched = hold ? 0 : null;
+      if (hold) held.clear();
       makePads();
       updateNotes();
     }
@@ -219,6 +222,7 @@ let ctx,
   sourceName = "Muestra original",
   peaks;
 let playing = false,
+  startedByNote = false,
   loop = false,
   anchor = 0,
   startTime = 0,
@@ -241,6 +245,7 @@ function params() {
     focus: state.focus * duration,
     aperture: 0.02 + t * t * 0.6,
     grainMs,
+    playing,
     grainRate: playing ? 1 : 0,
     gain: 7.5 / Math.sqrt(((140 + t * 260) * grainMs) / 1000),
     master: state.knobs[3] / 100,
@@ -333,8 +338,8 @@ async function init() {
   if (!initializing)
     initializing = (async () => {
       const [wasmBytes] = await Promise.all([
-        bytes("raydrone.wasm"),
-        ctx.audioWorklet.addModule("processor.js"),
+        bytes("raydrone.wasm" + runtimeQuery),
+        ctx.audioWorklet.addModule("processor.js" + runtimeQuery),
       ]);
       node = new AudioWorkletNode(ctx, "raydrone", {
         numberOfInputs: 0,
@@ -450,15 +455,17 @@ function resetSweep() {
   anchor = state.focus;
   startTime = ctx?.currentTime || 0;
 }
-function play() {
+function play(fromNote = false) {
   if (!loaded) return notify("Espera a que termine de cargar la muestra");
   activate();
+  startedByNote = fromNote;
   playing = true;
   resetSweep();
   params();
   paintTransport();
 }
 function pause() {
+  startedByNote = false;
   playing = false;
   params();
   paintTransport();
@@ -749,7 +756,7 @@ function updateNotes() {
 }
 function press(id, value) {
   if (!loaded) return notify("Cargando muestra…");
-  if (!playing) play();
+  if (!playing) play(true);
   if (hold && value.pad != null) {
     latched = value.pad;
     held.delete("sustain");
@@ -770,7 +777,7 @@ function release(id) {
   )
     held.set("sustain", value);
   updateNotes();
-  if (!hold && !held.size) pause();
+  if (!hold && startedByNote && !held.size) pause();
 }
 for (const el of [q(".keys"), q(".pads")]) {
   const button = (e) => e.target.closest("button");
@@ -806,7 +813,9 @@ for (const el of [q(".keys"), q(".pads")]) {
 function changeOct(d) {
   const old = state.oct;
   state.oct = clamp(old + d, 1, 6);
-  held.clear();
+  // Momentary notes keep their physical IDs until their own Note Off,
+  // even when rebuilding the keyboard or pad layout.
+  if (hold) held.clear();
   makeKeys();
   makePads();
   updateNotes();
@@ -855,7 +864,7 @@ function selectPreset(i) {
   $("preset").textContent = pad(current + 1) + " " + state.name;
   $("tempo").textContent = state.bpm + " BPM";
   latched = hold ? 0 : null;
-  held.clear();
+  if (hold) held.clear();
   paintDials();
   makePads();
   makeKeys();
@@ -938,7 +947,7 @@ $("tempo").onclick = () =>
     true,
   );
 $("menu").onclick = () => {
-  panel("Pulso · RD–27");
+  panel(pulsoVersion ? "Pulso 2027 · v" + pulsoVersion : "Pulso 2027");
   item(sourceName + " · " + duration.toFixed(1) + " s");
   item("Restaurar muestra original", () => {
     dialog.close();

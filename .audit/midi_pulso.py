@@ -7,6 +7,8 @@ with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN") or None)
  page=b.new_page(viewport={'width':1160,'height':845})
  errs=[]
+ requests=set()
+ page.on('request',lambda r:requests.add(r.url.rsplit('/',1)[-1]))
  page.on('pageerror',lambda e: (print('ERROR',e),errs.append(e)))
  page.on('console',lambda msg:print(msg.type,msg.text[:150]) if msg.type in ['error','warning'] else None)
  page.add_init_script('''window.mp={type:'input',name:'MPD218 MIDI 1',manufacturer:'Akai',id:'id-1',state:'connected'}
@@ -15,9 +17,18 @@ with sync_playwright() as pw:
  Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>io,configurable:true})
  window.msg=(s,n,v,p=mp)=>p.onmidimessage({data:new Uint8Array([s,n,v])})
  window.hit=(n,p=mp)=>{msg(153,n,110,p);msg(137,n,0,p)}
+ // Chromium can load AudioWorklet modules outside the page's request events.
+ const addModule=AudioWorklet.prototype.addModule
+ AudioWorklet.prototype.addModule=function(url,...args){
+   window.moduleURL=new URL(url,location.href).href
+   return addModule.call(this,url,...args)
+ }
  ''')
  page.goto(url,timeout=50000)
  page.wait_for_function('loaded',timeout=30000)
+ version=page.evaluate('pulsoVersion')
+ requests.add(page.evaluate('window.moduleURL').rsplit('/',1)[-1])
+ assert version and all(f'{name}?v={version}' in requests for name in ('pulso.js','processor.js','raydrone.wasm')),requests
  ev=page.evaluate
  page.click('#midi')
  page.wait_for_selector('#map-notes-0',timeout=3000)
@@ -43,6 +54,29 @@ with sync_playwright() as pw:
  ev('msg(144,36,90,kb)');assert ev("playing&&$('notes').textContent==='C'")
  ev('msg(128,36,10,kb)');assert not ev('playing')
  print('16 pads, 6 CC, note-off and concurrent MIDI keyboard OK')
+ # Momentary notes must survive changes of layout until their own Note Off.
+ ev('hit(51); selectPreset(0); seek(.45)')
+ ev('''window.meter=ctx.createAnalyser();meter.fftSize=2048;node.connect(meter);
+ window.rms=()=>{const v=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(v);
+ return Math.sqrt(v.reduce((s,x)=>s+x*x,0)/v.length)}''')
+ for change in ['hit(49)', 'hit(45)', "$('scale').selectedIndex=0;$('scale').dispatchEvent(new Event('change'))"]:
+  ev('selectPreset(0); msg(153,36,110)')
+  page.wait_for_function('rms()>.001',timeout=6000)
+  ev(change)
+  assert ev('playing && held.size===1 && !hold')
+  ev('msg(137,36,0)')
+  assert ev('!playing && !held.size && latched===null')
+  page.wait_for_function('rms()===0',timeout=2500)
+  page.wait_for_timeout(450)  # No echo after releasing the Fusta preset.
+  assert ev('rms()===0')
+ ev('msg(153,36,110);msg(144,67,90,kb);hit(48);msg(153,36,0)')
+ assert ev('playing && held.size===1')
+ ev('msg(128,67,0,kb)')
+ assert ev('!playing && !held.size')
+ ev('hit(50);msg(153,36,110);hit(45);msg(137,36,0)')
+ assert ev('playing && !held.size')
+ ev('hit(51);selectPreset(0)')
+ print('Momentary note release, sound level, held chords and manual Play OK')
  page.click('#map-notes-0');ev('hit(70)')
  assert not ev('playing')
  ev('msg(144,70,111)');assert ev("playing&&$('notes').textContent==='Dm'")
@@ -53,7 +87,9 @@ with sync_playwright() as pw:
  page.wait_for_timeout(300)
  assert ev('dialog.scrollWidth<=dialog.clientWidth')
  page.reload();page.wait_for_function('loaded',timeout=30000)
- page.click('#menu');page.click('text=MIDI · Akai MPD218')
+ page.click('#menu')
+ assert page.locator('dialog h2').text_content()==f'Pulso 2027 · v{version}'
+ page.click('text=MIDI · Akai MPD218')
  page.wait_for_selector('#map-notes-0',timeout=3000)
  assert '70' in page.inner_text('#map-notes-0')
  ev('hit(70)');assert ev('latched===0&&playing')
