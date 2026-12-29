@@ -7,6 +7,8 @@ with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN") or None)
  page=b.new_page(viewport={'width':1160,'height':845})
  errs=[]
+ requests=set()
+ page.on('request',lambda r:requests.add(r.url.rsplit('/',1)[-1]))
  page.on('pageerror',lambda e: (print('ERROR',e),errs.append(e)))
  page.on('console',lambda msg:print(msg.type,msg.text[:150]) if msg.type in ['error','warning'] else None)
  page.add_init_script('''window.mp={type:'input',name:'MPD218 MIDI 1',manufacturer:'Akai',id:'id-1',state:'connected'}
@@ -15,9 +17,18 @@ with sync_playwright() as pw:
  Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>io,configurable:true})
  window.msg=(s,n,v,p=mp)=>p.onmidimessage({data:new Uint8Array([s,n,v])})
  window.hit=(n,p=mp)=>{msg(153,n,110,p);msg(137,n,0,p)}
+ // Chromium can load AudioWorklet modules outside the page's request events.
+ const addModule=AudioWorklet.prototype.addModule
+ AudioWorklet.prototype.addModule=function(url,...args){
+   window.moduleURL=new URL(url,location.href).href
+   return addModule.call(this,url,...args)
+ }
  ''')
  page.goto(url,timeout=50000)
  page.wait_for_function('loaded',timeout=30000)
+ version=page.evaluate('pulsoVersion')
+ requests.add(page.evaluate('window.moduleURL').rsplit('/',1)[-1])
+ assert version and all(f'{name}?v={version}' in requests for name in ('pulso.js','processor.js','raydrone.wasm')),requests
  ev=page.evaluate
  page.click('#midi')
  page.wait_for_selector('#map-notes-0',timeout=3000)
@@ -76,7 +87,9 @@ with sync_playwright() as pw:
  page.wait_for_timeout(300)
  assert ev('dialog.scrollWidth<=dialog.clientWidth')
  page.reload();page.wait_for_function('loaded',timeout=30000)
- page.click('#menu');page.click('text=MIDI · Akai MPD218')
+ page.click('#menu')
+ assert page.locator('dialog h2').text_content()==f'Pulso 2027 · v{version}'
+ page.click('text=MIDI · Akai MPD218')
  page.wait_for_selector('#map-notes-0',timeout=3000)
  assert '70' in page.inner_text('#map-notes-0')
  ev('hit(70)');assert ev('latched===0&&playing')

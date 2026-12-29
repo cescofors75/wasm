@@ -1,4 +1,7 @@
 "use strict";
+// Keep the worklet and WASM on the same cache key as the running interface.
+const pulsoVersion = new URL(document.currentScript.src).searchParams.get("v");
+const runtimeQuery = pulsoVersion ? "?v=" + encodeURIComponent(pulsoVersion) : "";
 const shapes = {
   logo: "M1 12v1M4 8v8M7 5v14M10 2v20M13 6v12M16 9v6M19 5v14M22 9v6",
   left: "M15 5l-7 7 7 7",
@@ -335,8 +338,8 @@ async function init() {
   if (!initializing)
     initializing = (async () => {
       const [wasmBytes] = await Promise.all([
-        bytes("raydrone.wasm"),
-        ctx.audioWorklet.addModule("processor.js"),
+        bytes("raydrone.wasm" + runtimeQuery),
+        ctx.audioWorklet.addModule("processor.js" + runtimeQuery),
       ]);
       node = new AudioWorkletNode(ctx, "raydrone", {
         numberOfInputs: 0,
@@ -944,7 +947,7 @@ $("tempo").onclick = () =>
     true,
   );
 $("menu").onclick = () => {
-  panel("Pulso · RD–27");
+  panel(pulsoVersion ? "Pulso 2027 · v" + pulsoVersion : "Pulso 2027");
   item(sourceName + " · " + duration.toFixed(1) + " s");
   item("Restaurar muestra original", () => {
     dialog.close();

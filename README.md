@@ -14,6 +14,8 @@ La variable `CHROMIUM_BIN` permite elegir el ejecutable.
 
 ## Actualizar el motor
 
+En cada actualización cambia la versión de `pulso.js?v=…` en `index.html` antes de exportar. La interfaz muestra esa versión en el menú y la usa también al cargar el procesador de audio y el WASM para evitar que el navegador mezcle versiones.
+
 Usa dos directorios contiguos, `RayDrone` y `wasm`. En el segundo, trabaja sobre una rama derivada de `pulso-2027`. En el primero, parte de un commit limpio con Rust 1.100.1, el destino wasm32-unknown-unknown, Node 24 y Python 3.
 
 ```bash
