@@ -152,7 +152,8 @@ const roots = [
 const scales = roots
   .map((n) => n + " menor")
   .concat(roots.map((n) => n + " mayor"));
-const options = { material: materials, scale: scales, fx: effects };
+const recursionLevels = ["Off", "25 %", "50 %", "75 %", "100 %"];
+const options = { material: materials, scale: scales, fx: effects, recursion: recursionLevels };
 for (const [id, names] of Object.entries(options)) {
   names.forEach((v, i) => $(id).add(new Option(v, i)));
   $(id).onchange = () => {
@@ -182,12 +183,16 @@ const presets = [
   fx,
   bpm,
   focus,
+  recursion: 0,
   oct: 3,
 }));
 const factory = presets.length,
   storageKey = "raydrone-pulso-2027-v1";
 try {
   for (const p of JSON.parse(localStorage.getItem(storageKey) || "[]")) {
+    // Older user presets have no recursion field; preserve their sound.
+    if (!p || typeof p !== "object") continue;
+    if (p.recursion == null) p.recursion = 0;
     if (
       typeof p.name === "string" &&
       Array.isArray(p.knobs) &&
@@ -256,6 +261,16 @@ function syncSound() {
   let [, v, s] = state.knobs,
     fx = state.fx;
   post("material", { kind: state.material, amount: 1 });
+  // Original RayDrone optical recurrence: child rays at the previous endpoint
+  // and output-dependent evolutionary movement of the focus and aperture.
+  // Setting reflection to zero when off also stops existing ray lineages.
+  const recurrence = Math.max(0, Math.min(1, (state.recursion || 0) / 4));
+  post("fx", {
+    aber: 0,
+    bounces: Math.round(recurrence * 4),
+    refl: recurrence > 0 ? 0.35 + recurrence * 0.5 : 0,
+    feedback: recurrence,
+  });
   post("space", { width: s * 0.0078, oct: fx === 0 ? 0.48 : 0 });
   // Independent spatial ambience; preserve dry detail for material and FX audition.
   post("reverb", { wet: s * 0.0055 });
@@ -961,6 +976,7 @@ $("menu").onclick = () => {
   item(
     "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
   );
+  item("Recursión reactiva el motor generativo original: los rayos engendran nuevos rayos al terminar y la energía sonora modifica el foco y la apertura. 0–4 rebotes; Off restaura el funcionamiento normal.");
   item("Material cambia el timbre de los rayos. Efecto selecciona un solo efecto; Sin efecto lo desactiva. Espacio controla la anchura y la reverberación por separado.");
   item(
     "HOLD sostiene la última nota. Usa 1–8 para acordes y A W S E D F para el piano. Pulsa el botón rojo para iniciar y terminar la grabación.",

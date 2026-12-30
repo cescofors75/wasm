@@ -1187,3 +1187,14 @@ dialog.midi-panel {
     padding: 7px 2px;
   }
 }
+
+/* Four sound selectors: preserve comfortable touch targets on phones. */
+.p2 .mobile .switches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.p2 #recursion:not(:has(option:checked[value="0"])) {
+  color: #b33400;
+  font-weight: 650;
+}

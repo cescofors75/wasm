@@ -35,23 +35,26 @@ function harness(sr) {
   send("top36inertia",{value:.25});
   send("sample",{data,sampleRate:sr});
   send("keys",{data:Float32Array.from([2**(-10/12),2**(-7/12),2**(-3/12)])});
-  const state={knobs:[68,42,76,58],focus:.485,bpm:96,material:0,fx:5};
+  const state={knobs:[68,42,76,58],focus:.485,bpm:96,material:0,fx:5,recursion:0};
   const ui=vm.createContext({state,node:{},duration:3,playing:true,post:send,Math});
   vm.runInContext(mapping,ui);
-  function apply(material,fx,knobs=state.knobs,bpm=state.bpm,focus=state.focus){
-    Object.assign(state,{material,fx,knobs,bpm,focus});
+  function apply(material,fx,knobs=state.knobs,bpm=state.bpm,focus=state.focus,recursion=state.recursion){
+    Object.assign(state,{material,fx,knobs,bpm,focus,recursion});
     messages.length=0;
     vm.runInContext("syncSound()", ui);
-    assert.deepEqual(messages.map(x=>x.type),["material","space","reverb","modulation","effects","advancedfx","params"]);
+    assert.deepEqual(messages.map(x=>x.type),["material","fx","space","reverb","modulation","effects","advancedfx","params"]);
     assert.equal(messages[0].kind,material);
-    const [, space, reverb, mod, effects, advanced]=messages;
+    const [, optic, space, reverb, mod, effects, advanced]=messages;
+    assert.equal(optic.bounces,recursion);
+    assert.equal(optic.feedback,recursion/4);
+    assert.equal(optic.refl,recursion ? .35+recursion/8 : 0);
     assert.equal(mod.depth, knobs[1]*.0045);
     assert.equal(effects.delayTime,30/bpm);
     for(const [enabled,id] of [[space.oct,0],[effects.delayWet,1],[effects.chorusWet,2],[advanced.phaserWet,3],[advanced.flangerWet,4]]) assert.equal(enabled>0,fx===id,"only selected FX is active");
     assert.ok(reverb.wet>=0 && reverb.wet<=.55);
     assert.ok(!reports.some(d=>d.type==="enginemismatch"));
   }
-  function render(seconds) {
+  function render(seconds, allowSilent=false) {
     const n=Math.floor(sr*seconds/block)*block, out=new Float32Array(n*2);
     const left=new Float32Array(block),right=new Float32Array(block);
     for(let i=0;i<n;i+=block){
@@ -61,16 +64,18 @@ function harness(sr) {
     }
     assert.ok(out.every(Number.isFinite));
     const rms=Math.sqrt(out.reduce((s,v)=>s+v*v,0)/out.length);
-    assert.ok(rms>.001 && rms<.6, "non-silent, bounded output");
+    assert.ok((allowSilent || rms>.001) && rms<.6, "bounded output");
+    assert.ok(p.ex.simulated_rays()<=p.ex.ray_population());
+    assert.ok(p.ex.active_voices()<=36);
     return out;
   }
-  return {apply,render,state};
+  return {apply,render,state,pause:()=>{ui.playing=false;vm.runInContext("params()",ui);}};
 }
 const difference=(a,b)=>Math.sqrt(a.reduce((s,v,i)=>s+(v-b[i])**2,0)/a.reduce((s,v)=>s+v*v,0));
 for(const sr of [44100,48000]){
   // Start all renders in the same state and live-switch only one selector.
-  function run(material,fx,knobs,bpm,focus){
-    const h=harness(sr);h.apply(0,5);h.render(.35);h.apply(material,fx,knobs,bpm,focus);return h.render(2);
+  function run(material,fx,knobs,bpm,focus,recursion){
+    const h=harness(sr);h.apply(0,5);h.render(.35);h.apply(material,fx,knobs,bpm,focus,recursion);return h.render(2);
   }
   const base=run(0,5);
   assert.equal(difference(base,run(0,5)),0,"same seed/state is deterministic");
@@ -84,6 +89,11 @@ for(const sr of [44100,48000]){
     assert.ok(d>.10,`FX ${fx} delta too small ${d}`);
     console.log(`${sr} Hz | FX ${fx} | delta ${(d*100).toFixed(1)}%`);
   }
+  for(let rec=1;rec<=4;rec++){
+    const d=difference(base,run(0,5,undefined,96,.485,rec));
+    assert.ok(d>.08,`recursion level ${rec} does not alter audio`);
+    console.log(`${sr} Hz | recursion ${rec*25}% | delta ${(d*100).toFixed(1)}%`);
+  }
   // Individually audition each continuous control while playback is active.
   for(const [id,knobs] of [[0,[10,42,76,58]],[1,[68,95,76,58]],[2,[68,42,5,58]],[3,[68,42,76,20]]]){
     assert.ok(difference(base,run(0,5,knobs))>.03,`dial ${id} does not alter audio`);
@@ -91,4 +101,18 @@ for(const sr of [44100,48000]){
   assert.ok(difference(base,run(0,5,undefined,96,.15))>.03,"focus");
   assert.ok(difference(run(0,1,undefined,96),run(0,1,undefined,180))>.03,"tempo/delay");
 }
-console.log("Material, FX isolation, live control changes, 4 dials, focus and tempo verified at 44.1/48 kHz");
+// Full-strength recurrence must remain bounded and transport can stop it.
+const long=harness(48000);
+long.apply(3,0,undefined,96,.485,4);
+const evolving=long.render(30);
+const half=evolving.length/2;
+assert.ok(difference(evolving.subarray(0,half),evolving.subarray(half))>.1);
+long.apply(3,0,undefined,96,.485,0);
+long.render(1);
+long.apply(3,0,undefined,96,.485,4);
+long.render(1);
+long.pause();
+long.render(.2,true);
+assert.ok(long.render(.1,true).every(v=>v===0),"stop silences recursive tails");
+console.log("30-second recurrence, live disable/re-enable, ray limits, and silence after stop verified");
+console.log("Material, FX isolation, recursive evolution, live control changes, 4 dials, focus and tempo verified at 44.1/48 kHz");
