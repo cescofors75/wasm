@@ -108,7 +108,8 @@ function notify(text) {
   messageTimer = setTimeout(() => ($("toast").hidden = true), 2800);
 }
 function panel(title) {
-  dialog.classList.remove("midi-panel");
+  closeMathLab();
+  dialog.classList.remove("midi-panel", "math-panel");
   dialog.querySelector("h2").textContent = title;
   content.replaceChildren();
   if (!dialog.open) dialog.showModal();
@@ -152,7 +153,7 @@ const roots = [
 const scales = roots
   .map((n) => n + " menor")
   .concat(roots.map((n) => n + " mayor"));
-const recursionLevels = ["Off", "25 %", "50 %", "75 %", "100 %"];
+const recursionLevels = ["Off", "4 %", "8 %", "12 %"];
 const options = { material: materials, scale: scales, fx: effects, recursion: recursionLevels };
 for (const [id, names] of Object.entries(options)) {
   names.forEach((v, i) => $(id).add(new Option(v, i)));
@@ -193,6 +194,7 @@ try {
     // Older user presets have no recursion field; preserve their sound.
     if (!p || typeof p !== "object") continue;
     if (p.recursion == null) p.recursion = 0;
+    if (p.recursion === 4) p.recursion = 3; // Convert the former maximum to the new safe maximum.
     if (
       typeof p.name === "string" &&
       Array.isArray(p.knobs) &&
@@ -264,11 +266,11 @@ function syncSound() {
   // Original RayDrone optical recurrence: child rays at the previous endpoint
   // and output-dependent evolutionary movement of the focus and aperture.
   // Setting reflection to zero when off also stops existing ray lineages.
-  const recurrence = Math.max(0, Math.min(1, (state.recursion || 0) / 4));
+  const recurrence = [0, 0.04, 0.08, 0.12][state.recursion] || 0;
   post("fx", {
     aber: 0,
-    bounces: Math.round(recurrence * 4),
-    refl: recurrence > 0 ? 0.35 + recurrence * 0.5 : 0,
+    bounces: recurrence > 0 ? 1 : 0,
+    refl: recurrence,
     feedback: recurrence,
   });
   post("space", { width: s * 0.0078, oct: fx === 0 ? 0.48 : 0 });
@@ -964,6 +966,114 @@ $("tempo").onclick = () =>
     },
     true,
   );
+// Demonstration runs the actual offline estimator in a separate worker.
+// A fixed synthetic scene makes the experiment repeatable and independent of playback.
+const labNs = [4, 16, 64, 256, 1024];
+const labMethods = [
+  {k:"mc", id:0, label:"Monte Carlo", color:"#b33c19"},
+  {k:"strat", id:1, label:"Estratificado", color:"#405f8b"},
+  {k:"qmc", id:2, label:"QMC (áurea)", color:"#246c39"},
+  {k:"imp", id:3, label:"Importancia", color:"#765091"},
+];
+let mathWorker = null;
+let mathGeneration = 0;
+function closeMathLab() {
+  mathGeneration++;
+  if (mathWorker) mathWorker.terminate();
+  mathWorker = null;
+}
+dialog.addEventListener("close", closeMathLab);
+function labFixture() {
+  const sr = 48000, sample = new Float32Array(8192);
+  for(let i=0;i<sample.length;i++){
+    const t=i/sr;
+    sample[i]=(.35*Math.sin(2*Math.PI*180*t)+.18*Math.sin(2*Math.PI*1130*t)+.1*Math.sin(2*Math.PI*3200*t))*(.6+.4*Math.sin(2*Math.PI*7*t));
+  }
+  return {sample, sampleRate:sr, f0:2048, A:1024, Ns:labNs, trials:12, seed:0x524159, methods:labMethods.map(({k,id})=>({k,id}))};
+}
+function labResults(container, curves) {
+  // Report actual measured pooled RMSE, not a theoretical or mocked ranking.
+  const table = document.createElement("table");
+  table.className = "lab-table";
+  const head = table.createTHead().insertRow();
+  for(const name of ["Rayos", "MC", "Estrat.", "QMC", "Imp."]){
+    const th=document.createElement("th"); th.textContent=name; th.scope="col"; head.append(th);
+  }
+  const body=table.createTBody();
+  for(let i=0;i<labNs.length;i++){
+    const row=body.insertRow();
+    const th=document.createElement("th"); th.scope="row"; th.textContent=labNs[i]; row.append(th);
+    for(const m of labMethods) row.insertCell().textContent=curves[m.k][i].toExponential(2);
+  }
+  // Log-log visualization: each method is plotted at all measured N.
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 420 190");
+  svg.setAttribute("role","img");
+  svg.setAttribute("aria-label","Error RMS frente al número de rayos, en escala logarítmica. Los valores exactos aparecen en la tabla.");
+  const vals=labMethods.flatMap(m=>curves[m.k]).map(v=>Math.log10(Math.max(v,1e-12)));
+  const min=Math.floor(Math.min(...vals)), max=Math.ceil(Math.max(...vals));
+  const px=i=>44+i*88, py=v=>150-(Math.log10(Math.max(v,1e-12))-min)*130/Math.max(1,max-min);
+  function shape(tag,attrs,content){
+    const e=document.createElementNS(ns,tag); for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+    if(content!=null)e.textContent=content; svg.append(e); return e;
+  }
+  for(let y=min;y<=max;y++){
+    const yy=py(10**y); shape("line",{x1:44,y1:yy,x2:400,y2:yy,stroke:"#c8c7be","stroke-width":1});
+    shape("text",{x:2,y:yy+4,fill:"#51524a","font-size":11}, "10^"+y);
+  }
+  for(let i=0;i<labNs.length;i++)shape("text",{x:px(i),y:168,"text-anchor":"middle",fill:"#51524a","font-size":11},labNs[i]);
+  for(const m of labMethods){
+    shape("polyline",{points:curves[m.k].map((v,i)=>px(i)+","+py(v)).join(" "),stroke:m.color,"stroke-width":2.5,fill:"none"});
+    curves[m.k].forEach((v,i)=>shape("circle",{cx:px(i),cy:py(v),r:3,fill:m.color}));
+  }
+  shape("text",{x:223,y:185,"text-anchor":"middle",fill:"#51524a","font-size":12},"Número de rayos N");
+  const legend=document.createElement("div"); legend.className="lab-legend";
+  for(const m of labMethods){const l=document.createElement("span");l.style.color=m.color;l.textContent=m.label;legend.append(l);}
+  container.replaceChildren(svg,legend,table);
+}
+function showMathLab() {
+  panel("Matemáticas · Convergence Lab");
+  dialog.classList.add("math-panel");
+  item("De la luz al sonido: en lugar de sumar rayos de luz en un píxel, RayDrone muestrea fragmentos alrededor de un foco temporal en el buffer de audio. El laboratorio mide la convergencia de un grano fijo, no la calidad musical del drone completo.");
+  const formula=item("ŷₙ[t] = w[t] · (1/N) · Σ s(f + kᵢ + t)");
+  formula.className="lab-formula";
+  item("s es la muestra, f el foco, kᵢ los offsets con distribución triangular, w la ventana Hann y N el número de rayos. Comparamos la estimación con la suma ponderada exacta mediante el error RMS.");
+  item("Monte Carlo elige offsets aleatorios; estratificado divide la distribución en intervalos; QMC usa una secuencia de baja discrepancia basada en la proporción áurea. Importancia muestrea según energía y repondera por p/q. El error típico de Monte Carlo independiente decrece como 1/√N; no hay una clasificación universal para todas las muestras.");
+  const status=item("Señal sintética fija · 12 tiradas por N y método · WASM real aislado del audio en directo.");
+  status.setAttribute("role","status");
+  const result=document.createElement("div"); result.className="lab-results";
+  const run=item("Ejecutar demostración",async()=>{
+    closeMathLab(); const generation=mathGeneration;
+    run.disabled=true; result.replaceChildren(); status.textContent="Calculando…";
+    try{
+      const wasmBytes=await bytes("raydrone.wasm"+runtimeQuery);
+      if(generation!==mathGeneration)return;
+      const worker=new Worker("lab-worker.js"+runtimeQuery);
+      mathWorker=worker;
+      const finish=()=>{worker.terminate();if(mathWorker===worker)mathWorker=null;run.disabled=false;};
+      worker.onerror=e=>{if(generation===mathGeneration){status.textContent="Error del laboratorio: "+e.message;finish();}};
+      worker.onmessage=({data:d})=>{
+        if(generation!==mathGeneration)return;
+        if(d.type==="progress")status.textContent="Calculando "+d.done+"/"+d.total+"…";
+        else if(d.type==="done"){
+          if(!labMethods.every(m=>d.curves[m.k]?.length===labNs.length&&d.curves[m.k].every(Number.isFinite))){
+            status.textContent="Resultados no válidos.";finish();return;
+          }
+          labResults(result,d.curves);
+          status.textContent="Error RMS medido (menor es mejor). El resultado corresponde a esta señal, no a todas las fuentes.";
+          finish();
+        }else if(d.type==="error"){status.textContent="Error del laboratorio: "+d.message;finish();}
+      };
+      const fixture=labFixture();
+      worker.postMessage({type:"run",wasmBytes,...fixture},[fixture.sample.buffer]);
+    }catch(e){if(generation===mathGeneration){status.textContent="No se pudo iniciar el laboratorio: "+e.message;run.disabled=false;}}
+  });
+  content.append(result);
+  item("En directo: 2.000 rayos candidatos y hasta 36 voces audibles. La recursión genera hijos y mueve foco/apertura; estos procesos son distintos del test de convergencia.");
+  const link=document.createElement("a");link.href="https://github.com/cescofors75/RayDrone";link.target="_blank";link.rel="noopener";link.textContent="Código fuente y documentación técnica";
+  content.append(link);
+}
 $("menu").onclick = () => {
   panel(pulsoVersion ? "Pulso 2027 · v" + pulsoVersion : "Pulso 2027");
   item(sourceName + " · " + duration.toFixed(1) + " s");
@@ -971,12 +1081,13 @@ $("menu").onclick = () => {
     dialog.close();
     load();
   });
+  item("Matemáticas · Monte Carlo", showMathLab);
   item("MIDI · Akai MPD218", () => $("midi").click());
   if (recordUrl) downloadLink();
   item(
     "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
   );
-  item("Recursión reactiva el motor generativo original: los rayos engendran nuevos rayos al terminar y la energía sonora modifica el foco y la apertura. 0–4 rebotes; Off restaura el funcionamiento normal.");
+  item("Recursión reactiva el motor generativo original: los rayos engendran nuevos rayos al terminar y la energía sonora modifica el foco y la apertura. 4–12 % de probabilidad de rebote y realimentación suave; Off lo desactiva.");
   item("Material cambia el timbre de los rayos. Efecto selecciona un solo efecto; Sin efecto lo desactiva. Espacio controla la anchura y la reverberación por separado.");
   item(
     "HOLD sostiene la última nota. Usa 1–8 para acordes y A W S E D F para el piano. Pulsa el botón rojo para iniciar y terminar la grabación.",

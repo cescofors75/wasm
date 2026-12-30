@@ -45,9 +45,9 @@ function harness(sr) {
     assert.deepEqual(messages.map(x=>x.type),["material","fx","space","reverb","modulation","effects","advancedfx","params"]);
     assert.equal(messages[0].kind,material);
     const [, optic, space, reverb, mod, effects, advanced]=messages;
-    assert.equal(optic.bounces,recursion);
-    assert.equal(optic.feedback,recursion/4);
-    assert.equal(optic.refl,recursion ? .35+recursion/8 : 0);
+    assert.equal(optic.bounces,recursion ? 1 : 0);
+    assert.equal(optic.feedback,[0,.04,.08,.12][recursion]);
+    assert.equal(optic.refl,[0,.04,.08,.12][recursion]);
     assert.equal(mod.depth, knobs[1]*.0045);
     assert.equal(effects.delayTime,30/bpm);
     for(const [enabled,id] of [[space.oct,0],[effects.delayWet,1],[effects.chorusWet,2],[advanced.phaserWet,3],[advanced.flangerWet,4]]) assert.equal(enabled>0,fx===id,"only selected FX is active");
@@ -89,10 +89,10 @@ for(const sr of [44100,48000]){
     assert.ok(d>.10,`FX ${fx} delta too small ${d}`);
     console.log(`${sr} Hz | FX ${fx} | delta ${(d*100).toFixed(1)}%`);
   }
-  for(let rec=1;rec<=4;rec++){
+  for(let rec=1;rec<=3;rec++){
     const d=difference(base,run(0,5,undefined,96,.485,rec));
-    assert.ok(d>.08,`recursion level ${rec} does not alter audio`);
-    console.log(`${sr} Hz | recursion ${rec*25}% | delta ${(d*100).toFixed(1)}%`);
+    assert.ok(d>.01,`recursion level ${rec} does not alter audio`);
+    console.log(`${sr} Hz | recursion ${rec*4}% | delta ${(d*100).toFixed(1)}%`);
   }
   // Individually audition each continuous control while playback is active.
   for(const [id,knobs] of [[0,[10,42,76,58]],[1,[68,95,76,58]],[2,[68,42,5,58]],[3,[68,42,76,20]]]){
@@ -103,16 +103,36 @@ for(const sr of [44100,48000]){
 }
 // Full-strength recurrence must remain bounded and transport can stop it.
 const long=harness(48000);
-long.apply(3,0,undefined,96,.485,4);
+long.apply(3,0,undefined,96,.485,3);
 const evolving=long.render(30);
 const half=evolving.length/2;
 assert.ok(difference(evolving.subarray(0,half),evolving.subarray(half))>.1);
 long.apply(3,0,undefined,96,.485,0);
 long.render(1);
-long.apply(3,0,undefined,96,.485,4);
+long.apply(3,0,undefined,96,.485,3);
 long.render(1);
 long.pause();
 long.render(.2,true);
 assert.ok(long.render(.1,true).every(v=>v===0),"stop silences recursive tails");
 console.log("30-second recurrence, live disable/re-enable, ray limits, and silence after stop verified");
 console.log("Material, FX isolation, recursive evolution, live control changes, 4 dials, focus and tempo verified at 44.1/48 kHz");
+
+// Exercise the standalone demonstration's exact synthetic scene and worker.
+// No sample downloads, no AudioContext, no dependency on the live instrument.
+const labDefs=code.slice(code.indexOf("const labNs = ["),code.indexOf("let mathWorker = null"));
+const labFn=code.slice(code.indexOf("function labFixture()"),code.indexOf("function labResults("));
+const labOut=[];
+const labContext=vm.createContext({Float32Array,Float64Array,Math,WebAssembly,postMessage:d=>labOut.push(d)});
+vm.runInContext(labDefs+labFn,labContext);
+const fixture=vm.runInContext("labFixture()",labContext);
+vm.runInContext(fs.readFileSync(join(root,"lab-worker.js"),"utf8"),labContext);
+labContext.onmessage({data:{type:"run",wasmBytes,...fixture}});
+const result=labOut.find(d=>d.type==="done");
+assert.ok(result,JSON.stringify(labOut.find(d=>d.type==="error")));
+for(const m of fixture.methods){
+  const ys=result.curves[m.k];
+  assert.ok(ys.length===fixture.Ns.length && ys.every(v=>Number.isFinite(v)&&v>=0));
+  assert.ok(ys.at(-1)<ys[0],`synthetic convergence failed for ${m.k}`);
+  console.log("Lab",m.k,ys.map(v=>v.toExponential(3)).join(", "));
+}
+console.log("Convergence Lab: actual worker, 12 trials, 4 methods, 5 ray counts verified");

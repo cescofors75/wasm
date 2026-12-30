@@ -1198,3 +1198,12 @@ dialog.midi-panel {
   color: #b33400;
   font-weight: 650;
 }
+
+/* Technical explanation, visually separate from the instrument. */
+dialog.math-panel { width: min(620px, 94vw); max-height: 88vh; overflow-y: auto; }
+.math-panel .lab-formula { padding: 14px; border-left: 4px solid #b33c19; background: #e4e3db; font-family: monospace; font-size: clamp(13px, 3.2vw, 18px); }
+.lab-results svg { display: block; width: 100%; height: auto; }
+.lab-legend { display: flex; flex-wrap: wrap; gap: 7px 12px; font-size: 12px; font-weight: 650; }
+.lab-table { width: 100%; border-collapse: collapse; margin-top: 12px; font: 11px/1.5 monospace; }
+.lab-table th, .lab-table td { border-bottom: 1px solid #c8c7be; padding: 6px 2px; text-align: center; }
+.math-panel [role="status"] { font-size: 13px; color: #41443d; }
