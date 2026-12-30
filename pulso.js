@@ -597,12 +597,13 @@ function drawRayOverlay(t) {
   const aperture=.02+character*character*.6;
   // Magnify the local ray spread on long samples, where true positions
   // otherwise collapse to a single pixel. Source dots still use exact x.
-  const zoom=Math.max(1,Math.min(48,Math.floor(duration/Math.max(.4,aperture*6))));
+  const zoom=Math.max(1,Math.min(192,Math.floor(duration/Math.max(.4,aperture*2.5))));
   const text=materials[state.material].toUpperCase()+" · REC "+([0,4,8,12][state.recursion]||0)+"%"+
     (playing&&rayPerf?" · "+rayPerf.simulatedRays+"R/"+rayPerf.voices+"V":"")+
     (playing&&zoom>1?" · ×"+zoom:"");
   if(caption.textContent!==text)caption.textContent=text;
   caption.style.color=color;
+  canvas.parentElement.classList.toggle("rays-playing",playing&&visualRays.length>0);
   if(!playing||!visualRays.length)return;
   const fade=Math.max(0,Math.min(1,1-(t-rayReceivedAt)/280));
   if(fade<=0)return;
@@ -616,10 +617,10 @@ function drawRayOverlay(t) {
     // Band and pitch determine y in the diagram; the start x comes from telemetry.
     const py=Math.max(-1,Math.min(1,Math.log2(ray.ratio)));
     const fromY=Math.max(5,Math.min(h-5,h*(.18+ray.band*.31)+py*h*.09));
-    c.globalAlpha=.16*fade;
-    c.lineWidth=.85;
+    c.globalAlpha=.36*fade;
+    c.lineWidth=1.15;
     c.beginPath();c.moveTo(lensX,fromY);c.lineTo(fx,fy);c.stroke();
-    c.globalAlpha=.62*fade;
+    c.globalAlpha=.80*fade;
     c.fillStyle=color;c.beginPath();c.arc(lensX,fromY,1.35,0,Math.PI*2);c.fill();
     if(zoom>1){c.globalAlpha=.4*fade;c.beginPath();c.arc(x,h-3,1.1,0,Math.PI*2);c.fill();}
   }

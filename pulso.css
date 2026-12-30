@@ -1222,3 +1222,8 @@ dialog.math-panel { width: min(620px, 94vw); max-height: 88vh; overflow-y: auto;
   .p2 .mobile .lcd .spectrum { height:60px; }
   #ray-caption { font-size:9px; }
 }
+
+/* Keep the original waveform legible, and let the moving rays dominate. */
+#rays-overlay { opacity:1; }
+.rays-playing #waveform { opacity:.38; }
+#ray-caption { text-shadow:0 0 3px currentColor; }
