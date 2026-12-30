@@ -256,8 +256,9 @@ function syncSound() {
   let [, v, s] = state.knobs,
     fx = state.fx;
   post("material", { kind: state.material, amount: 1 });
-  post("space", { width: s * 0.0078, oct: fx === 0 ? 0.34 : 0 });
-  post("reverb", { wet: s * 0.0072 });
+  post("space", { width: s * 0.0078, oct: fx === 0 ? 0.48 : 0 });
+  // Independent spatial ambience; preserve dry detail for material and FX audition.
+  post("reverb", { wet: s * 0.0055 });
   post("modulation", {
     mode: v < 2 ? 0 : 1,
     target: 0,
@@ -267,20 +268,22 @@ function syncSound() {
     release: 0.3,
   });
   post("effects", {
-    delayWet: fx === 1 ? 0.4 : 0,
+    delayWet: fx === 1 ? 0.58 : 0,
     delayTime: 30 / state.bpm,
-    delayFeedback: 0.42,
-    chorusWet: fx === 2 ? 0.55 : v * 0.0022,
-    chorusRate: 0.25,
-    chorusDepth: 0.008,
+    delayFeedback: 0.45,
+    // Movement already modulates the grain field. Do not mix hidden chorus
+    // into the other selections (especially Sin efecto).
+    chorusWet: fx === 2 ? 0.65 : 0,
+    chorusRate: 0.45,
+    chorusDepth: 0.012,
   });
   post("advancedfx", {
-    flangerWet: fx === 4 ? 0.55 : 0,
-    flangerRate: 0.18,
-    flangerDepth: 0.004,
-    phaserWet: fx === 3 ? 0.6 : 0,
-    phaserRate: 0.22,
-    phaserDepth: 0.72,
+    flangerWet: fx === 4 ? 0.65 : 0,
+    flangerRate: 0.38,
+    flangerDepth: 0.005,
+    phaserWet: fx === 3 ? 0.72 : 0,
+    phaserRate: 0.5,
+    phaserDepth: 0.92,
     drive: 0,
     resonatorWet: 0,
     resonatorHz: 440,
@@ -958,6 +961,7 @@ $("menu").onclick = () => {
   item(
     "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
   );
+  item("Material cambia el timbre de los rayos. Efecto selecciona un solo efecto; Sin efecto lo desactiva. Espacio controla la anchura y la reverberación por separado.");
   item(
     "HOLD sostiene la última nota. Usa 1–8 para acordes y A W S E D F para el piano. Pulsa el botón rojo para iniciar y terminar la grabación.",
   );

@@ -25,6 +25,8 @@ jobs:
           toolchain: '1.100.1'
           targets: wasm32-unknown-unknown
       - run: python3 source/tools/export_web.py site --pulso --check
+      - name: Verify individual sound controls with the published WASM
+        run: node site/.audit/sound_controls.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
