@@ -42,7 +42,7 @@ with sync_playwright() as pw:
   assert ev('state.knobs')[idx]==63
  ev('msg(185,14,127);msg(185,15,0)')
  assert ev('state.focus===1&&state.bpm===40')
- ev('hit(44)');assert ev('current===6')
+ ev('hit(44)');assert ev('current===presets.length-1')
  ev('hit(45)');assert ev('current===0')
  ev('hit(46);hit(47)');assert ev('!hold&&loop')
  ev('hit(48)');assert ev('state.oct===2')

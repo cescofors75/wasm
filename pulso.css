@@ -1207,3 +1207,18 @@ dialog.math-panel { width: min(620px, 94vw); max-height: 88vh; overflow-y: auto;
 .lab-table { width: 100%; border-collapse: collapse; margin-top: 12px; font: 11px/1.5 monospace; }
 .lab-table th, .lab-table td { border-bottom: 1px solid #c8c7be; padding: 6px 2px; text-align: center; }
 .math-panel [role="status"] { font-size: 13px; color: #41443d; }
+
+/* Waveform plus real ray birth telemetry, no pointer interception. */
+#rays-overlay { pointer-events:none; z-index:1; }
+#cursor { z-index:2; }
+#loading { z-index:3; }
+#ray-caption { position:absolute; top:2px; left:3px; z-index:2; pointer-events:none; font:600 10px/1.4 monospace; background:#1b201bbb; padding:2px 4px; border-radius:3px; letter-spacing:.03em; }
+.p2 .lcd { height:214px; }
+.p2 .lcd .spectrum { height:92px; }
+.p2 .mobile .lcd { height:159px; }
+.p2 .mobile .lcd .spectrum { height:77px; }
+@media (max-width:365px), (max-width:760px) and (max-height:780px) {
+  .p2 .mobile .lcd { height:145px; }
+  .p2 .mobile .lcd .spectrum { height:60px; }
+  #ray-caption { font-size:9px; }
+}

@@ -176,7 +176,8 @@ const presets = [
   ["Cala fosca", [58, 16, 87, 64], 4, 0, 0, 74, 0.22],
   ["Plasma", [72, 81, 44, 54], 5, 7, 4, 128, 0.4],
   ["Origen", [50, 0, 0, 62], 0, 2, 5, 96, 0.3],
-].map(([name, knobs, material, scale, fx, bpm, focus]) => ({
+  ["Llum serena", [74, 10, 64, 54], 3, 2, 0, 84, 0.485, 1],
+].map(([name, knobs, material, scale, fx, bpm, focus, recursion = 0]) => ({
   name,
   knobs,
   material,
@@ -184,7 +185,7 @@ const presets = [
   fx,
   bpm,
   focus,
-  recursion: 0,
+  recursion,
   oct: 3,
 }));
 const factory = presets.length,
@@ -240,6 +241,7 @@ let playing = false,
   recordUrl,
   recordName,
   vu = 0;
+let visualRays = [], rayReceivedAt = 0, rayPerf = null;
 function post(type, props) {
   node?.port.postMessage({ type, ...props });
 }
@@ -337,6 +339,14 @@ function processInfo({ data: d }) {
   } else if (d.type === "enginemismatch")
     notify("Error del motor · " + d.messageType);
   else if (d.level != null) vu = Math.max(vu, d.level);
+  if (playing && d.perf) rayPerf = d.perf;
+  if (playing && d.type === "rays" && duration > 0) {
+    const next = visualRayBatch(d, duration);
+    if(next.length) {
+      visualRays = next;
+      rayReceivedAt = performance.now();
+    }
+  }
 }
 function downloadLink() {
   const a = document.createElement("a");
@@ -485,6 +495,7 @@ function play(fromNote = false) {
   paintTransport();
 }
 function pause() {
+  visualRays = []; rayPerf = null;
   startedByNote = false;
   playing = false;
   params();
@@ -529,7 +540,7 @@ function showFocus() {
 }
 function drawWave() {
   if (!sample) return;
-  const canvas = q("canvas"),
+  const canvas = $("waveform"),
     w = canvas.clientWidth,
     h = canvas.clientHeight,
     c = canvas.getContext("2d");
@@ -556,6 +567,66 @@ function drawWave() {
     c.fillRect((i * w) / count, (h - a) / 2, 1.8, a);
   });
 }
+// Real reported ray births, downsampled for a light, responsive LCD overlay.
+// Each x is the actual sampled offset. Paths to the selected focus are a
+// visual analogy of convergence, not physical ray tracing or parent IDs.
+const rayColors = ["#d9ed9a","#d9e3eb","#ffa962","#72e6ff","#72abfb","#ef8abe"];
+function visualRayBatch(d, seconds, cap=42) {
+  if(!(seconds>0)||!Array.isArray(d.offsets)&&!ArrayBuffer.isView(d.offsets))return [];
+  const n=d.offsets.length;
+  const rays=[];
+  const stride=Math.max(1,Math.ceil(n/cap));
+  for(let i=0;i<n;i+=stride){
+    const sec=d.offsets[i], band=d.bands?.[i], ratio=d.ratios?.[i];
+    if(!Number.isFinite(sec)||sec<0||sec>seconds)continue;
+    rays.push({x:sec/seconds,band:Number.isFinite(band)?Math.max(0,Math.min(2,band)):1,ratio:Number.isFinite(ratio)&&ratio>0?ratio:1});
+  }
+  return rays;
+}
+function drawRayOverlay(t) {
+  const canvas=$("rays-overlay"), caption=$("ray-caption");
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const W=Math.round(w*dpr),H=Math.round(h*dpr);
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+  const c=canvas.getContext("2d"); c.setTransform(dpr,0,0,dpr,0,0);
+  c.clearRect(0,0,w,h);
+  const color=rayColors[state.material]||rayColors[0];
+  const character=state.knobs[0]/100;
+  const aperture=.02+character*character*.6;
+  // Magnify the local ray spread on long samples, where true positions
+  // otherwise collapse to a single pixel. Source dots still use exact x.
+  const zoom=Math.max(1,Math.min(48,Math.floor(duration/Math.max(.4,aperture*6))));
+  const text=materials[state.material].toUpperCase()+" · REC "+([0,4,8,12][state.recursion]||0)+"%"+
+    (playing&&rayPerf?" · "+rayPerf.simulatedRays+"R/"+rayPerf.voices+"V":"")+
+    (playing&&zoom>1?" · ×"+zoom:"");
+  if(caption.textContent!==text)caption.textContent=text;
+  caption.style.color=color;
+  if(!playing||!visualRays.length)return;
+  const fade=Math.max(0,Math.min(1,1-(t-rayReceivedAt)/280));
+  if(fade<=0)return;
+  const fx=state.focus*w,fy=h*.52;
+  c.save();
+  c.globalCompositeOperation="lighter";
+  c.strokeStyle=color;
+  for(const ray of visualRays){
+    const x=ray.x*w;
+    const lensX=Math.max(2,Math.min(w-2,fx+(x-fx)*zoom));
+    // Band and pitch determine y in the diagram; the start x comes from telemetry.
+    const py=Math.max(-1,Math.min(1,Math.log2(ray.ratio)));
+    const fromY=Math.max(5,Math.min(h-5,h*(.18+ray.band*.31)+py*h*.09));
+    c.globalAlpha=.16*fade;
+    c.lineWidth=.85;
+    c.beginPath();c.moveTo(lensX,fromY);c.lineTo(fx,fy);c.stroke();
+    c.globalAlpha=.62*fade;
+    c.fillStyle=color;c.beginPath();c.arc(lensX,fromY,1.35,0,Math.PI*2);c.fill();
+    if(zoom>1){c.globalAlpha=.4*fade;c.beginPath();c.arc(x,h-3,1.1,0,Math.PI*2);c.fill();}
+  }
+  c.globalAlpha=.60*fade;c.fillStyle=color;
+  c.beginPath();c.arc(fx,fy,3,0,Math.PI*2);c.fill();
+  c.restore();
+}
 let lastFrame = 0;
 function tick(t) {
   requestAnimationFrame(tick);
@@ -573,6 +644,7 @@ function tick(t) {
     clamp(100 + 34 * Math.log10(vu + 1e-6), 0, 100) + "%",
   );
   vu *= 0.8;
+  drawRayOverlay(t);
 }
 const wave = $("wave");
 function scrub(e) {
@@ -1088,6 +1160,7 @@ $("menu").onclick = () => {
     "Toca un acorde o pulsa Play. Desliza sobre la onda para mover el foco y arrastra los mandos en vertical. El bucle recorre la muestra desde el foco y vuelve en ocho compases.",
   );
   item("Recursión reactiva el motor generativo original: los rayos engendran nuevos rayos al terminar y la energía sonora modifica el foco y la apertura. 4–12 % de probabilidad de rebote y realimentación suave; Off lo desactiva.");
+  item("La onda muestra nacimientos reales de rayos: sus posiciones vienen del motor y el color indica el material activo. La lupa ×N amplía la separación local de los rayos en muestras largas; los puntos inferiores conservan la posición real. Las líneas hacia el foco ilustran la convergencia; no registran parentesco ni fase por rayo.");
   item("Material cambia el timbre de los rayos. Efecto selecciona un solo efecto; Sin efecto lo desactiva. Espacio controla la anchura y la reverberación por separado.");
   item(
     "HOLD sostiene la última nota. Usa 1–8 para acordes y A W S E D F para el piano. Pulsa el botón rojo para iniciar y terminar la grabación.",

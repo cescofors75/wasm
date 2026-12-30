@@ -17,9 +17,10 @@ const block = 128;
 function harness(sr) {
   let Worklet;
   const messages = [], reports = [];
+  let lastRayPacket = null;
   const context = vm.createContext({
     WebAssembly, Float32Array, Uint8Array, Math, performance, sampleRate: sr,
-    AudioWorkletProcessor: class { constructor() { this.port = {postMessage: d => reports.push(d)}; } },
+    AudioWorkletProcessor: class { constructor() { this.port = {postMessage: d => reports.push(structuredClone(d))}; } },
     registerProcessor: (name, ctor) => { assert.equal(name, "raydrone"); Worklet = ctor; },
   });
   vm.runInContext(processor, context);
@@ -60,6 +61,7 @@ function harness(sr) {
     for(let i=0;i<n;i+=block){
       assert.ok(p.process([],[[left,right]]));
       for(let j=0;j<block;j++){out[(i+j)*2]=left[j];out[(i+j)*2+1]=right[j];}
+      for(const r of reports) if(r.type==="rays" && r.offsets.length) lastRayPacket={offsets:[...r.offsets],bands:[...r.bands],ratios:[...r.ratios]};
       reports.length=0; // Don't retain visual telemetry in the test.
     }
     assert.ok(out.every(Number.isFinite));
@@ -69,7 +71,7 @@ function harness(sr) {
     assert.ok(p.ex.active_voices()<=36);
     return out;
   }
-  return {apply,render,state,pause:()=>{ui.playing=false;vm.runInContext("params()",ui);}};
+  return {apply,render,state,lastRayPacket:()=>lastRayPacket,pause:()=>{ui.playing=false;vm.runInContext("params()",ui);}};
 }
 const difference=(a,b)=>Math.sqrt(a.reduce((s,v,i)=>s+(v-b[i])**2,0)/a.reduce((s,v)=>s+v*v,0));
 for(const sr of [44100,48000]){
@@ -136,3 +138,15 @@ for(const m of fixture.methods){
   console.log("Lab",m.k,ys.map(v=>v.toExponential(3)).join(", "));
 }
 console.log("Convergence Lab: actual worker, 12 trials, 4 methods, 5 ray counts verified");
+
+// The visual overlay consumes the real processor's sampled offsets.
+const visual=vm.createContext({ArrayBuffer,Math,Number,Array});
+vm.runInContext(code.slice(code.indexOf("function visualRayBatch("),code.indexOf("function drawRayOverlay(")),visual);
+const h=harness(48000); h.apply(3,0,[74,10,64,54],84,.485,1);const serene=h.render(3);
+assert.ok(serene.every(Number.isFinite));
+const packet=h.lastRayPacket();assert.ok(packet?.offsets.length>0,"real telemetry missing");
+const rays=visual.visualRayBatch(packet,3,42);assert.ok(rays.length>0&&rays.length<=42);
+for(const r of rays){assert.ok(r.x>=0&&r.x<=1);assert.ok(packet.offsets.some(x=>Math.abs(x/3-r.x)<1e-8));}
+assert.equal(visual.visualRayBatch({offsets:[NaN,-.3,4],bands:[],ratios:[]},3).length,0);
+assert.equal(visual.visualRayBatch({offsets:packet.offsets},0).length,0);
+console.log("Live ray telemetry, bounded display, malformed data rejection and Llum serena preset verified");
