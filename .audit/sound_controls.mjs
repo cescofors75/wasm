@@ -49,6 +49,10 @@ function harness(sr) {
     assert.equal(optic.bounces,recursion ? 1 : 0);
     assert.equal(optic.feedback,[0,.04,.08,.12][recursion]);
     assert.equal(optic.refl,[0,.04,.08,.12][recursion]);
+    const controls = messages.at(-1), t = knobs[0] / 100;
+    const originalGain = Math.min(.5, 1.5 / Math.sqrt((140 + t * 260) * (80 + t * 120) / 1000));
+    assert.ok(Math.abs(controls.gain - originalGain) < 1e-12, "Studio B gain curve must not be overdriven");
+    assert.equal(controls.master, knobs[3] / 100);
     assert.equal(mod.depth, knobs[1]*.0045);
     assert.equal(effects.delayTime,30/bpm);
     for(const [enabled,id] of [[space.oct,0],[effects.delayWet,1],[effects.chorusWet,2],[advanced.phaserWet,3],[advanced.flangerWet,4]]) assert.equal(enabled>0,fx===id,"only selected FX is active");
@@ -149,4 +153,9 @@ const rays=visual.visualRayBatch(packet,3,42);assert.ok(rays.length>0&&rays.leng
 for(const r of rays){assert.ok(r.x>=0&&r.x<=1);assert.ok(packet.offsets.some(x=>Math.abs(x/3-r.x)<1e-8));}
 assert.equal(visual.visualRayBatch({offsets:[NaN,-.3,4],bands:[],ratios:[]},3).length,0);
 assert.equal(visual.visualRayBatch({offsets:packet.offsets},0).length,0);
-console.log("Live ray telemetry, bounded display, malformed data rejection and Llum serena preset verified");
+const neon = harness(48000);
+neon.state.neon = true;
+neon.apply(0,5,[35,0,45,80],96,.3,0);
+const neonOut = neon.render(2);
+assert.ok(neonOut.every(Number.isFinite));
+console.log("Live ray telemetry, bounded display, malformed data rejection, Llum serena and reference Drone level verified");

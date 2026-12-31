@@ -1,7 +1,7 @@
 """Run python .audit/midi_pulso.py [URL] with a local server and Playwright Chromium installed."""
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-import os,sys
+import os,sys,io,wave,math,array
 url=sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:8328/'
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN") or None)
@@ -24,12 +24,21 @@ with sync_playwright() as pw:
    return addModule.call(this,url,...args)
  }
  ''')
+ # Deterministic original test signal, not the bundled listening sample.
+ fixture=io.BytesIO()
+ with wave.open(fixture,'wb') as f:
+  f.setparams((1,2,48000,0,'NONE','not compressed'))
+  f.writeframes(array.array('h',(int(32767*(.27*math.sin(2*math.pi*180*i/48000)+.18*math.sin(2*math.pi*433*i/48000)+.10*math.sin(2*math.pi*1971*i/48000))*(.7+.3*math.cos(2*math.pi*.7*i/48000))) for i in range(48000*6))).tobytes())
+ page.route('**/data/default.mp3',lambda route:route.fulfill(status=200,content_type='audio/wav',body=fixture.getvalue()))
  page.goto(url,timeout=50000)
  page.wait_for_function('loaded',timeout=30000)
  version=page.evaluate('pulsoVersion')
  requests.add(page.evaluate('window.moduleURL').rsplit('/',1)[-1])
  assert version and all(f'{name}?v={version}' in requests for name in ('pulso.js','processor.js','raydrone.wasm')),requests
  ev=page.evaluate
+ assert ev('state.name==="Drone · Neon" && state.neon && latched===null && $("notes").textContent==="Libre"')
+ assert ev('state.material===0 && state.fx===5 && state.recursion===0 && state.knobs[0]===35 && state.knobs[1]===0')
+ ev('selectPreset(0)')
  page.click('#midi')
  page.wait_for_selector('#map-notes-0',timeout=3000)
  assert page.locator('.midi-grid button').count()==22

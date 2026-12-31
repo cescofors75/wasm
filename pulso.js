@@ -177,7 +177,8 @@ const presets = [
   ["Plasma", [72, 81, 44, 54], 5, 7, 4, 128, 0.4],
   ["Origen", [50, 0, 0, 62], 0, 2, 5, 96, 0.3],
   ["Llum serena", [74, 10, 64, 54], 3, 2, 0, 84, 0.485, 1],
-].map(([name, knobs, material, scale, fx, bpm, focus, recursion = 0]) => ({
+  ["Drone · Neon", [35, 0, 45, 80], 0, 2, 5, 96, 0.3, 0, true],
+].map(([name, knobs, material, scale, fx, bpm, focus, recursion = 0, neon = false]) => ({
   name,
   knobs,
   material,
@@ -186,15 +187,18 @@ const presets = [
   bpm,
   focus,
   recursion,
+  neon,
   oct: 3,
 }));
-const factory = presets.length,
+const defaultPreset = presets.findIndex((p) => p.neon),
+  factory = presets.length,
   storageKey = "raydrone-pulso-2027-v1";
 try {
   for (const p of JSON.parse(localStorage.getItem(storageKey) || "[]")) {
     // Older user presets have no recursion field; preserve their sound.
     if (!p || typeof p !== "object") continue;
     if (p.recursion == null) p.recursion = 0;
+    p.neon = p.neon === true;
     if (p.recursion === 4) p.recursion = 3; // Convert the former maximum to the new safe maximum.
     if (
       typeof p.name === "string" &&
@@ -246,7 +250,8 @@ function post(type, props) {
   node?.port.postMessage({ type, ...props });
 }
 function params() {
-  // Pulso applies 5x cloud gain before the engine output stage, including WAV capture.
+  // Restore the reference Studio B gain curve: no extra drive into the cloud.
+  // The volume stays in the shared engine, so WAV capture matches live output.
   const t = state.knobs[0] / 100,
     grainMs = 80 + t * 120;
   post("params", {
@@ -256,7 +261,7 @@ function params() {
     grainMs,
     playing,
     grainRate: playing ? 1 : 0,
-    gain: 7.5 / Math.sqrt(((140 + t * 260) * grainMs) / 1000),
+    gain: Math.min(0.5, 1.5 / Math.sqrt(((140 + t * 260) * grainMs) / 1000)),
     master: state.knobs[3] / 100,
   });
 }
@@ -277,7 +282,7 @@ function syncSound() {
   });
   post("space", { width: s * 0.0078, oct: fx === 0 ? 0.48 : 0 });
   // Independent spatial ambience; preserve dry detail for material and FX audition.
-  post("reverb", { wet: s * 0.0055 });
+  post("reverb", { wet: s * (state.neon ? (0.15 / 45) : 0.0055) });
   post("modulation", {
     mode: v < 2 ? 0 : 1,
     target: 0,
@@ -405,7 +410,7 @@ function activate() {
 async function load(file) {
   const id = ++loadingId;
   stop();
-  latched = hold ? 0 : null;
+  latched = hold && !state.neon ? 0 : null;
   updateNotes();
   $("loading").hidden = false;
   $("loading").textContent = "Cargando muestra…";
@@ -956,7 +961,8 @@ function selectPreset(i) {
   for (const id in options) $(id).value = state[id];
   $("preset").textContent = pad(current + 1) + " " + state.name;
   $("tempo").textContent = state.bpm + " BPM";
-  latched = hold ? 0 : null;
+  // Neon starts with the original free pitch; pads/MIDI still work on demand.
+  latched = hold && !state.neon ? 0 : null;
   if (hold) held.clear();
   paintDials();
   makePads();
@@ -1181,7 +1187,7 @@ function resize() {
 }
 q("main").classList.toggle("mobile", mobile.matches);
 createDials();
-selectPreset(0);
+selectPreset(defaultPreset);
 paintTransport();
 load();
 mobile.addEventListener("change", resize);
